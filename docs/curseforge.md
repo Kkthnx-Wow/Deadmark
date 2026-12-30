@@ -1,5 +1,5 @@
-Name: Deadmark: PvP Bounty Board
-Summary: A bounty board for world PvP on WoW Forever. Put a price on an enemy, claim the hunt, record the kill and the payment.
+Name: Deadmark: Bounty Board
+Summary: Post a gold bounty on an enemy player in WoW Forever. Hunters claim it, the kill is recorded, and everyone sees who pays. Wanted posters, map sightings, nameplate marks and a revenge list for world PvP.
 
 ---
 

@@ -1,0 +1,79 @@
+# Tests and packages Deadmark, and publishes it on GitHub and CurseForge when a tag is pushed.
+#
+#   git tag -a 1.0.0 -m "1.0.0"
+#   git push origin 1.0.0
+#
+# Before that, raise "## Version" in Deadmark.toc and write the changes in CHANGELOG.md.
+# A tag with "beta" or "alpha" in it is uploaded as one, any other as a release.
+#
+# CurseForge needs "## X-Curse-Project-ID: <id>" in Deadmark.toc and the secret CF_API_KEY
+# in this repository.
+#
+# Started by hand (Actions, Release, Run workflow) it only tests and builds the zip.
+name: Release
+
+on:
+  push:
+    tags:
+      - "**"
+  workflow_dispatch:
+
+# For the release on GitHub.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Test, package and release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clone project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run the tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq luajit
+          luajit tests/run.lua
+
+      # Without the id or the key the packager would skip CurseForge and still report success.
+      - name: Check the tag, the project id and the key
+        if: github.event_name == 'push'
+        env:
+          HAS_KEY: ${{ secrets.CF_API_KEY != '' }}
+        run: |
+          version=$(sed -n 's/\r$//; s/^## Version: //p' Deadmark.toc)
+          case "$GITHUB_REF_NAME" in
+            "$version"|"$version"-*) ;;
+            *) echo "::error::The tag is $GITHUB_REF_NAME, but Deadmark.toc says $version"; exit 1 ;;
+          esac
+          grep -q '^## X-Curse-Project-ID: [0-9]' Deadmark.toc || { echo "::error::Deadmark.toc has no X-Curse-Project-ID"; exit 1; }
+          [ "$HAS_KEY" = "true" ] || { echo "::error::The secret CF_API_KEY is missing"; exit 1; }
+
+      - name: Package and release
+        if: github.event_name == 'push'
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -g forever
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package only
+        if: github.event_name == 'workflow_dispatch'
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -d -g forever
+
+      - name: Keep the zip
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Deadmark-test-build
+          path: .release/*.zip
+          include-hidden-files: true
+          if-no-files-found: error
