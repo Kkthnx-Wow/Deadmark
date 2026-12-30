@@ -189,7 +189,7 @@ function M.client(world, name, opts)
 	G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
 	G.UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
 
-	-- Messages. c.result forces a result code; "nil" is success.
+	-- Messages. c.result forces a result code; without it the send succeeds.
 	G.C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() return 0 end,
 		InChatMessagingLockdown = function() return false end,

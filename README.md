@@ -6,23 +6,23 @@ Deadmark is a bounty board for world PvP on WoW Forever. Put a price on an enemy
 
 Open it with `/deadmark`, the minimap button, or a key you set in the game's key bindings.
 
-This is 0.1.3, a test version. It has been played with two clients so far, so expect rough edges and please report them. The bounties in these pictures are samples.
+This is 0.1.4, a test version. It has been played with two clients so far, so expect rough edges and please report them. The bounties in these pictures are samples.
 
 ## Posting a bounty
 
-Target an enemy and type `/deadmark post`, or click "Post a bounty" and pick somebody you met since you logged in. Set the reward (up to 50 gold), how long it runs (12 hours to 3 days) and, if you like, a note. You can ask for a kill in the open world only, or for a hunter who works alone.
+Right-click an enemy's target frame and choose "Post a bounty". The form opens with their name in it. You can also type `/deadmark post`, or click "Post a bounty" on the board and pick somebody who killed you or whom you met since you logged in. Set the reward (up to 50 gold), how long it runs (12 hours to 3 days) and, if you like, a note. You can ask for a kill in the open world only, or for a hunter who works alone.
 
 The gold stays in your bags. A bounty is a promise to pay within two days of the kill, and everybody sees whether you kept it. Other players can pledge up to 50 gold each on top of yours, and each of them pays their own part.
 
-"Share in chat" writes the bounty into your chat box. Players with Deadmark see a link there: they can hover it for the terms, or click it and the board opens on that bounty. Everybody else reads a normal line. Shift-click a poster while you type to link it, the way you link an item.
+"Share in chat" writes the bounty into your chat box. Players with Deadmark see a link there: they can hover it for the terms, or click it and the board opens on that bounty. Everybody else reads a normal line. Shift-click a bounty on the board while you type to link it, the way you link an item.
 
 ## Hunting
 
-Claim a poster and the hunt is yours for two hours. You can renew it for up to a day, and hold three hunts at once.
+Claim a bounty and the hunt is yours for two hours. You can renew it for up to a day, and hold three hunts at once.
 
 ![A claimed hunt. The sheet shows who the hunter is and how long the claim lasts.](docs/screenshots/hunt.jpg)
 
-A wanted player has the reward above their nameplate and in their tooltip. When somebody with Deadmark sees them in the open world, the place shows up on your world map for a quarter of an hour.
+A wanted player has a skull and the reward at their nameplate, and the reward in their tooltip. The mark sits above the game's own nameplates. With Plater, Threat Plates or an interface built on oUF, it sits to the right. You can change the side and the distance in the options. When somebody with Deadmark sees them in the open world, the place shows up on your world map for a quarter of an hour.
 
 ![A skull and the reward above a wanted player's nameplate.](docs/screenshots/nameplate.jpg)
 
@@ -40,24 +40,24 @@ The game delivers mail by first name only. If two players share a first name, th
 
 <img src="docs/screenshots/paid.jpg" width="420" alt="A contract stamped PAID, with who killed the target, where, the proof and the payment.">
 
-The Reputation page adds up who pays, who pays late and who gets the kills. Any finished contract has a receipt you can copy into Discord or a forum.
+The Reputation page adds up who pays, who pays late and who gets the kills. Any contract with a kill has a receipt you can copy into Discord or a forum.
 
 ## Grudges
 
-Enemies who kill you outdoors go on a list with the place and the score between you. From there it's one click to a bounty. Only you see this list, and nothing of it is sent.
+Enemies who kill you outdoors go on a list with the place and the score between you. From there you can put a bounty on them. Only you see the list. If you post a bounty on one of them, their class, race, level and guild go with it, unless you turned off sharing.
 
 ![The Grudges page with two enemies and the kills on both sides.](docs/screenshots/grudges.jpg)
 
 ## Limits
 
-There is no server behind Deadmark. The boards of its players talk to each other through a hidden chat channel, your guild, your group and whispers. That has consequences:
+There is no server behind Deadmark. The boards of its players talk to each other through a hidden chat channel, your guild, your group and whispers, so:
 
-- You only see bounties from players on your own faction and realm.
+- You only see bounties from your own faction, and mostly from your own realm. Guild and group members can carry them to other realms.
 - No addon can hold or send gold, so a poster can refuse to pay. Their record will show it.
-- Two players who work together can make up a kill. That's why the poster has the last word, and why turning down a witnessed kill stays on the poster's record.
+- Two players who work together can make up a kill, so the poster has the last word. Turning down a witnessed kill stays on the poster's record.
 - Sightings carry your name. You can stop sharing them in the options.
 
-It runs on WoW Forever only (interface 16001) and is in English. Not tried in the game yet: the board on a Horde character, payment by trade, a third player as witness, and the board in combat.
+It runs on WoW Forever only (interface 16001) and is in English. Not tried in the game yet: the right-click menu, nameplates from other addons, the board on a Horde character, payment by trade, a third player as witness, and the board in combat.
 
 [docs/design.md](docs/design.md) explains how boards agree with each other and whom they believe.
 
@@ -72,7 +72,7 @@ If you download the code from GitHub, rename the folder to `Deadmark` first.
 | Command | What it does |
 |---|---|
 | `/deadmark` or `/dmark` | Opens or closes the board |
-| `/deadmark post [name]` | Posts a bounty, on your target if you give no name |
+| `/deadmark post [name]` | Opens the form for a bounty, with your target's name if you give none |
 | `/deadmark ignore [name]` | Keeps a player off your board, or lists those you ignore |
 | `/deadmark unignore name` | Lets them back |
 | `/deadmark options` | Opens the options: alerts, sounds, map pins, nameplates, kill screenshots |

@@ -1,9 +1,25 @@
 # Changelog
 
+## 0.1.4
+
+- Right-click an enemy's target or focus frame to post a bounty on them. If they already have one, you can open it from there.
+- The nameplate mark no longer covers names and auras on interfaces built on oUF, such as KkthnxUI and ElvUI, or on Plater and Threat Plates. It sits to the right of their plates.
+- Two new options set the side of the nameplate and the distance from it.
+- The mark now also shows when the game learns the name after the nameplate.
+- Logging in to a guild with many Deadmark players causes fewer messages.
+- When more than ten wanted players have no picture yet, all of them are asked for.
+- A kill that was paid and confirmed can no longer be erased or complained about, and adding gold afterwards doesn't open the deal again.
+- A hunter can't slip in a hidden kill early to take first place, or to get out of a pledge.
+- An old made-up kill no longer brings back gold you took off a bounty.
+- Made-up reports in a witness's name no longer keep out the real one, and made-up pledges no longer keep out real ones.
+- Posting dozens of empty bounties no longer clears a bad record.
+- If you were away for more than a week, you now see the kills you still have to pay for.
+- Several texts now say what really happens. Posting a bounty on somebody from your grudge list shares their class, race, level and guild if you share sightings; the page said nothing was sent.
+
 ## 0.1.3
 
 - Nobody can make your pledge disappear by passing on a false copy of it.
-- A kill you first heard of from somebody else no longer reopens the first minutes after login when the hunter confirms it.
+- When a hunter confirms a kill you had only heard about, your board no longer takes pledges with an older date, as it does right after you log in.
 
 ## 0.1.2
 

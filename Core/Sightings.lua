@@ -97,4 +97,10 @@ function Sightings:Start()
 	watch("UPDATE_MOUSEOVER_UNIT", "mouseover")
 	watch("PLAYER_TARGET_CHANGED", "target")
 	watch("NAME_PLATE_UNIT_ADDED")
+	-- A nameplate can come before the name on it.
+	Bus:OnEvent("UNIT_NAME_UPDATE", function(unit)
+		if Compat.IsPlate(unit) then
+			self:Look(unit)
+		end
+	end)
 end

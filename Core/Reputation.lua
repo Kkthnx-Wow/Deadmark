@@ -18,7 +18,7 @@ local function blank(name)
 	return {
 		name = name,
 		posted = 0, dues = 0, paidDeals = 0, paidCopper = 0, late = 0, unconfirmed = 0, disputed = 0, payTime = 0,
-		kills = 0, witnessed = 0, paidKills = 0, earned = 0, contested = 0, rejected = 0, rejectedSeen = 0,
+		kills = 0, witnessed = 0, earned = 0, contested = 0, rejected = 0, rejectedSeen = 0,
 	}
 end
 
@@ -76,7 +76,6 @@ local function count(map, view, details)
 			rep.paidDeals = rep.paidDeals + 1
 			rep.paidCopper = rep.paidCopper + payer.owes
 			rep.payTime = rep.payTime + math.max(0, payer.settledAt - view.kill.rec.at)
-			hunter.paidKills = hunter.paidKills + 1
 			hunter.earned = hunter.earned + payer.owes
 		elseif view.overdue and not payer.settled and (i == 1 or not view.rivals) then
 			-- One of the two is wrong; nobody can tell who.

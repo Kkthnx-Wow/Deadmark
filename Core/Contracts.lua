@@ -139,7 +139,7 @@ function Contracts:AddGold(id, copper)
 		return nil, L["This bounty is not open any more."]
 	end
 	if copper <= 0 then
-		return nil, L["Enter a reward."]
+		return nil, L["Enter an amount."]
 	end
 	local role = self:Role(view)
 	if role.holdsClaim then
@@ -261,7 +261,7 @@ end
 function Contracts:Dispute(id)
 	local view = Ledger:View(id)
 	if not view or not self:CanDispute(view) then
-		return nil, L["You cannot raise a dispute now. A hunter can when two days have passed since the kill."]
+		return nil, L["You cannot raise a dispute now. A hunter can raise one two days after the kill."]
 	end
 	local about = view.hunter
 	if isMe(view.hunter) then

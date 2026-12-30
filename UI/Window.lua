@@ -17,7 +17,7 @@ local function build()
 	window:SetFrameStrata("HIGH")
 	window:SetToplevel(true)
 	window:EnableMouse(true)
-	local handle, above = UI.FactionFrame(window, true)
+	local handle, above = UI.FactionFrame(window)
 	-- Crest and tabs stand outside the frame and must stay on the screen too.
 	window:SetClampRectInsets(0, 0, above, -36)
 	UI.Movable(window, handle, "window", "CENTER", 0, -20)
@@ -154,7 +154,7 @@ function UI:Refresh()
 	end
 	window.sum:SetText(bounties > 0 and L["Open bounties: %d, worth %s"]:format(bounties, UI.Money(copper)) or L["No open bounties"])
 	local peers = ns.Net:PeerCount()
-	window.net:SetText(peers > 0 and L["Deadmark players online: %d"]:format(peers) or L["No other Deadmark player seen yet"])
+	window.net:SetText(peers > 0 and L["Deadmark players online: %d"]:format(peers) or L["No other Deadmark players right now"])
 	self.Detail:Refresh()
 end
 

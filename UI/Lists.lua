@@ -477,7 +477,7 @@ function Mine:Refresh()
 end
 
 -- Who killed the player.
-local Grudge = { title = L["Grudges"], about = L["Only you see this list. Click a name to post a bounty."], Build = buildList, isGrudges = true }
+local Grudge = { title = L["Grudges"], about = L["Only you see this list. Click a name to see the score and post a bounty."], Build = buildList, isGrudges = true }
 UI.pages[3] = Grudge
 function Grudge:Refresh()
 	local rows = {}
@@ -491,10 +491,10 @@ function Grudge:Refresh()
 			tone = grudge.evened and grudge.evened >= grudge.times and "good" or ids and "bad" or "none",
 		}
 	end
-	return show(self, rows, L["Nobody has killed you yet. Enemy players who do are listed here, one click from a bounty."])
+	return show(self, rows, L["Nobody has killed you yet. Enemy players who do are listed here, and you can put a bounty on them."])
 end
 
-local History = { title = L["History"], about = L["Bounties that are over: paid, cancelled or run out."], Build = buildList, sort = "new", sorts = { { "new", L["Newest"] }, { "reward", L["Top reward"] } } }
+local History = { title = L["History"], about = L["Every bounty with a kill, and your own that were cancelled or ran out."], Build = buildList, sort = "new", sorts = { { "new", L["Newest"] }, { "reward", L["Top reward"] } } }
 UI.pages[4] = History
 function History:Refresh()
 	-- By far the longest list, and what it says changes with the board or the

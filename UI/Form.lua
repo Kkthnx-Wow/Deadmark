@@ -103,7 +103,7 @@ function Form:Build(parent)
 		end)
 	end)
 	frame.met:SetScript("OnEnter", function(button)
-		UI.Tip(button, L["Enemies you met"], not anybody() and L["Nobody yet. Target an enemy or see their nameplate."] or L["Who killed you, then everybody you targeted, pointed at or saw a nameplate of since you logged in."])
+		UI.Tip(button, L["Enemies you met"], not anybody() and L["Nobody yet. Target an enemy or see their nameplate."] or L["Who killed you, then the latest enemies you targeted, pointed at or saw a nameplate of since you logged in."])
 	end)
 	frame.met:SetScript("OnLeave", UI.HideTip)
 	frame.met:SetMotionScriptsWhileDisabled(true)
@@ -168,11 +168,10 @@ end
 
 local function setMode(self, id)
 	self.id = id
-	for _, region in ipairs({ "timeLabel", "time", "solo", "soloText", "world", "worldText", "noteLabel", "note" }) do
+	for _, region in ipairs({ "targetLabel", "target", "met", "timeLabel", "time", "solo", "soloText", "world", "worldText", "noteLabel", "note" }) do
 		frame[region]:SetShown(not id)
 	end
-	frame.target:SetEnabled(not id)
-	frame.met:SetEnabled(not id and anybody())
+	frame.met:SetEnabled(anybody())
 	frame.problem:SetText("")
 	MoneyInputFrame_ResetMoney(frame.money)
 end

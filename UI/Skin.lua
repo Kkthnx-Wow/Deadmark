@@ -187,7 +187,7 @@ local CRESTS = {
 }
 local CREST = 0.8
 
-function UI.FactionFrame(frame, withCrest)
+function UI.FactionFrame(frame)
 	local side = UnitFactionGroup("player") == "Horde" and "Horde" or "Alliance"
 	local ground = UI.Art(frame, "BACKGROUND", "UI-Frame-" .. side .. "-BackgroundTile", -8)
 	ground:SetHorizTile(true)
@@ -207,22 +207,18 @@ function UI.FactionFrame(frame, withCrest)
 	close:SetScript("OnClick", function()
 		frame:Hide()
 	end)
-	local above = 6
-	if withCrest then
-		local size = CRESTS[side]
-		local crest = CreateFrame("Frame", nil, frame)
-		crest:SetFrameLevel(frame:GetFrameLevel() + 500)
-		crest:SetSize(size[1] * CREST, size[2] * CREST)
-		crest:SetPoint("BOTTOM", frame, "TOP", 0, -size[3] * CREST)
-		UI.Art(crest, "ARTWORK", "UI-Frame-" .. side .. "-Header"):SetAllPoints()
-		above = (size[2] - size[3]) * CREST
-	end
+	local size = CRESTS[side]
+	local crest = CreateFrame("Frame", nil, frame)
+	crest:SetFrameLevel(frame:GetFrameLevel() + 500)
+	crest:SetSize(size[1] * CREST, size[2] * CREST)
+	crest:SetPoint("BOTTOM", frame, "TOP", 0, -size[3] * CREST)
+	UI.Art(crest, "ARTWORK", "UI-Frame-" .. side .. "-Header"):SetAllPoints()
 	-- The top edge is the handle to move it by.
 	local handle = CreateFrame("Frame", nil, frame)
 	handle:SetPoint("TOPLEFT")
 	handle:SetPoint("TOPRIGHT", close, "TOPLEFT")
 	handle:SetHeight(40)
-	return handle, above
+	return handle, (size[2] - size[3]) * CREST
 end
 
 -- Players
@@ -236,6 +232,9 @@ end
 function UI.NameColor(face)
 	local file = UI.ClassFile(face)
 	local color = file and RAID_CLASS_COLORS[file]
+	if file == "SHAMAN" then
+		return { 0.35, 0.65, 1 } -- the game's blue is too dark on wood
+	end
 	return color and { color.r, color.g, color.b } or UI.CREAM
 end
 

@@ -63,7 +63,7 @@ assert(button(a, "Cancel bounty") and button(a, "Add gold"))
 assert(not button(a, "Claim the hunt"))
 w:advance(5)
 
--- The other player claims, all four pages draw, the report by hand asks first.
+-- The other player claims, all pages draw, the report by hand asks first.
 b.G.Deadmark_Toggle()
 b.ns.UI:Select(id)
 press(b, "Claim the hunt")
@@ -145,6 +145,59 @@ added = nil
 a.units.mouseover = { name = a.secret, guid = a.secret, faction = a.secret, player = true }
 a.tooltip(tip)
 eq(added, nil)
+
+-- The right-click menu: for enemies only, with the name of the one it was opened on.
+do
+	local function open(which, context)
+		-- The game leaves headings in a queue that show once something follows.
+		local menu = { list = {}, queue = { "Other Options" } }
+		function menu:QueueDivider(clear) if clear then self.queue = {} end self.queue[#self.queue + 1] = "-" end
+		function menu:QueueTitle(text) self.queue[#self.queue + 1] = text end
+		function menu:CreateButton(text, fn)
+			for _, queued in ipairs(self.queue) do self.list[#self.list + 1] = queued end
+			self.queue = {}
+			self.list[#self.list + 1] = text
+			self[text] = fn
+		end
+		a.menus["MENU_UNIT_" .. which]({}, menu, context)
+		a.check()
+		return menu, table.concat(menu.list, ",")
+	end
+	a.units.focus = { name = "Fresh Foe", guid = "Player-9-F", faction = "Alliance", player = true }
+	local menu, all = open("FOCUS", { unit = "focus" })
+	eq(all, "-,Deadmark,Post a bounty")
+	a.units.focus = { name = "Other Foe", guid = "Player-9-O", faction = "Alliance", player = true }
+	local got
+	local post = a.ns.UI.Detail.ShowPost
+	a.ns.UI.Detail.ShowPost = function(self, name) got = name return post(self, name) end
+	menu["Post a bounty"]()
+	a.check()
+	eq(got, "Fresh Foe")
+	assert(a.G.DeadmarkWindow:IsShown())
+	a.ns.UI.Detail.ShowPost = post
+	for _, which in ipairs({ "ENEMY_PLAYER", "PLAYER" }) do
+		menu, all = open(which, { unit = "target" })
+		eq(all, "-,Deadmark,Show the bounty: |W1g|w", "one's own bounty is there already")
+	end
+	menu["Show the bounty: |W1g|w"]()
+	a.check()
+	eq(a.ns.Ledger:View(a.ns.UI.Detail.id).target, TARGET)
+	a.units.focus = { name = "Shared Foe", guid = "Player-9-S", faction = "Alliance", player = true }
+	w:advance(2)
+	assert(b.ns.Contracts:Post("Shared Foe", 3 * GOLD, 24, 0))
+	w:advance(10)
+	menu, all = open("FOCUS", { unit = "focus" })
+	eq(all, "-,Deadmark,Post a bounty,Show the bounty: |W3g|w")
+	assert(a.ns.Contracts:Post("Shared Foe", 2 * GOLD, 24, 0))
+	menu, all = open("FOCUS", { unit = "focus" })
+	eq(all, "-,Deadmark,Show the bounty: |W2g|w", "one's own, not the sum")
+	a.units.friend = { name = "Old Pal", guid = "Player-9-P", faction = "Horde", player = true }
+	a.units.wolf = { name = "Wolf", guid = "Creature-1", faction = "Alliance" }
+	for _, context in ipairs({ { unit = "friend" }, { unit = "wolf" }, { unit = "mouseover" }, { unit = a.secret }, { name = "From Chat" }, a.secret, 5 }) do
+		local _, none = open("PLAYER", context)
+		eq(none, "")
+	end
+end
 
 -- A server that never sends the "what's new" screen leaves the game's toasts off
 -- for good. Then ours show by themselves: two at once, the others one by one.

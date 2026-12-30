@@ -7,7 +7,7 @@ A world PvP bounty board for WoW Forever (interface 16001). By Josh "Kkthnx" Rus
 - Post a gold bounty on an enemy player, pledge gold onto someone else's, claim it, prove the kill, record the payment.
 - Every player keeps the board themselves. No server, no website.
 - Looks like part of the game: Blizzard's warboard art, frames, tabs and buttons.
-- Own libraries. Ace3 is studied for ideas, no code is copied.
+- Own libraries.
 
 ## Not goals
 
@@ -54,7 +54,10 @@ A contract's terms cannot change after posting. The reward can only go up. Reput
 - What somebody passed on earlier gives its author no older place once they confirm it.
 - With more than one hunter in the running only the poster's payment closes the contract, and who pledged pays nothing before the poster has picked.
 - A pledge made after the kill, or on a paid contract, does not count, and gives no right to complain. A board that heard the kill in time goes by what reached it first, not by the date on the pledge. Right after login a cancel has to wait until the board has caught up.
-- Known limits, because there is no server to ask: made-up hearsay can hide the true contract from a newcomer until its author is online; an author who sends two different first texts leaves two boards apart; three players can fill the list of lost records; somebody can cancel in the half minute before a kill is known, and only a witnessed kill then counts against them.
+- What was paid and confirmed stays: the hunter cannot take that kill back, nobody can complain about it, and gold added afterwards is not owed. A part payment closes nothing.
+- A kill sent again with other circumstances counts as a new report. A pledge taken back is only owed again for a kill that was reported in time.
+- Who pays hears of a kill however late it arrives. For everybody else it has to arrive within a week.
+- Known limits, because there is no server to ask: many forged records in one player's name make everybody ask that player, who then sends a lot for half an hour, though their own news still go first; a board that first hears of a closed deal can show gold added afterwards as unpaid; made-up hearsay can hide the true contract from a newcomer until its author is online; an author who sends two different first texts leaves two boards apart; three players can fill the list of lost records; somebody can cancel in the half minute before a kill is known, and only a witnessed kill then counts against them.
 - Limits: 60 contracts by one author, 3 records of one type in a contract by somebody with no part in it, 8 lost records in one contract. A full board drops the oldest closed contracts of whoever has most.
 - Gold in a trade is booked only when no item changed hands; else the player is asked.
 - A record that changes all the time is passed on once a minute, and shown as a toast twice in ten minutes at most.
@@ -75,7 +78,7 @@ A contract's terms cannot change after posting. The reward can only go up. Reput
 
 The state is worked out from the records: open, claimed, killed, disputed, paid, cancelled, expired. When two hunters report a kill, the claim holder comes first, then the earlier kill. The poster decides whom to pay.
 
-Kill grades: **Witnessed** (another player's addon saw it), **Recorded** (the game's own event), **Hunter's word** (reported by hand).
+Kill grades: **Witnessed** (another player's addon saw the hunter do it), **Recorded** (the game's own event), **Hunter's word** (reported by hand).
 
 ## Looks
 
@@ -88,11 +91,12 @@ A face is class, race, sex, level and guild of a player. It is only shown, and n
 
 ## World
 
-- **Grudges**: who killed the player outdoors, from `PARTY_KILL` or else the death recap. Kept on this computer, at most 50, never sent. What the game hides is not guessed. A kill by a pet counts for its owner, both ways. The player's own kill of somebody on the list counts as revenge (`evened`), outdoors only.
+- **Grudges**: who killed the player outdoors, from `PARTY_KILL` or else the death recap. Kept on this computer, at most 50. Only the look is sent, when the player posts a bounty on them and shares sightings. What the game hides is not guessed. A kill by a pet counts for its owner, both ways. The player's own kill of somebody on the list counts as revenge (`evened`), outdoors only.
 - **Kill screenshot**: when the game records the player's own bounty kill, one picture 0.7 seconds later, with the toast on it. It stays on this computer. It helps a poster who asks, but is no proof for the addon: a picture can be faked.
 - **Share in chat**: writes one line into the chat box, at most 255 bytes, without coins. The player sends it, or not. `[Deadmark: Name #id]` in it becomes a link for everybody with the addon. The name on it comes from the reader's own board, and a click on a bounty they do not have asks the player who wrote the line.
 - **Limits**: 50 gold for each player in one bounty (about an hour of farming at 60), 12 hours to 3 days, 5 open bounties for each player. In the simulation a new board with 100 shared bounties is full after 2 minutes, with 300 after 17, with 600 not after an hour. So a bounty without a kill is passed on for one day after it ends, a paid one for seven.
-- **Marks and pins**: own frames, anchored to nameplates and to the canvas of the world map. The game's own pins are not used, because part of their setup is protected in combat.
+- **Marks and pins**: own frames, anchored to nameplates and to the canvas of the world map. A nameplate from another addon is known by its frame in `plate.unitFrame` (oUF, Plater) or `plate.TPFrame` (Threat Plates). The mark stands beside those, measured from the health bar of an oUF plate, because names and auras are stacked above it. The game's own pins are not used, because part of their setup is protected in combat.
+- **Right-click menu**: two lines added to the game's own menu of an enemy player with `Menu.ModifyMenu`. Somebody who already has a bounty from the player only gets the line that shows it.
 - **Sightings**: a report from somebody else spares ours only when it names the same place, so a false one cannot silence a true one.
 
 ## Approaches considered

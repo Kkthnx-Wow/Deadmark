@@ -1,7 +1,7 @@
 -- Deadmark: UI/World.lua
 -- Author: Josh "Kkthnx" Russell
 --
--- The board out in the world: marks over nameplates and pins on the map.
+-- The board out in the world: marks at nameplates and pins on the map.
 local _, ns = ...
 local L, Ledger, Compat, Bus, UI = ns.L, ns.Ledger, ns.Compat, ns.Bus, ns.UI
 
@@ -14,8 +14,56 @@ local function newMark()
 	mark:SetSize(28, 27)
 	UI.Drawing(mark, "OVERLAY", "Mark", 28):SetPoint("CENTER")
 	mark.text = UI.Text(mark, "GameFontNormalOutline")
-	mark.text:SetPoint("LEFT", mark, "RIGHT", 3, 0)
 	return mark
+end
+
+-- The choices of the slider in the options, in its order.
+local SIDES = { "AUTO", "ABOVE", "RIGHT", "BELOW", "LEFT" }
+
+-- Interfaces built on oUF, and Plater, keep their own frame in plate.unitFrame,
+-- Threat Plates in TPFrame. They stack names and auras above the bar, where the
+-- mark would cover them.
+local function sideOf(plate)
+	local side = SIDES[ns.settings:Get("plateSide")] or "AUTO"
+	if side == "AUTO" then
+		return (plate.unitFrame or plate.TPFrame) and "RIGHT" or "ABOVE"
+	end
+	return side
+end
+
+-- What oUF interfaces and Threat Plates draw right beside the bar: the level, a
+-- raid marker, arrows around the target.
+local BESIDE = 22
+
+local function placeMark(mark, plate)
+	local side, gap = sideOf(plate), ns.settings:Get("plateGap")
+	if side == "LEFT" or side == "RIGHT" then
+		-- The bar is not always in the middle of the plate, nor as wide.
+		local bar = plate.unitFrame and plate.unitFrame.Health
+		if plate.unitFrame or plate.TPFrame then
+			gap = gap + BESIDE
+		end
+		plate = type(bar) == "table" and bar.IsObjectType and bar or plate
+	end
+	mark.text:ClearAllPoints()
+	if side == "LEFT" then
+		mark.text:SetPoint("RIGHT", mark, "LEFT", -3, 0)
+		mark:SetPoint("RIGHT", plate, "LEFT", -gap, 0)
+		return
+	end
+	mark.text:SetPoint("LEFT", mark, "RIGHT", 3, 0)
+	if side == "RIGHT" then
+		mark:SetPoint("LEFT", plate, "RIGHT", gap, 0)
+		return
+	end
+	-- Icon and gold together stand over the middle.
+	local width = mark.text:GetStringWidth()
+	local x = Compat.IsSecret(width) and 0 or -(width + 3) / 2
+	if side == "BELOW" then
+		mark:SetPoint("TOP", plate, "BOTTOM", x, -gap)
+	else
+		mark:SetPoint("BOTTOM", plate, "TOP", x, gap)
+	end
 end
 
 local function clearMark(unit)
@@ -60,17 +108,28 @@ local function drawMark(unit)
 	if not mark then
 		mark = table.remove(spare) or newMark()
 		marks[unit] = mark
-		mark:SetParent(plate)
 	end
+	mark:SetParent(plate)
 	-- Loose while it is measured: the width of what hangs on a nameplate can be
 	-- hidden from addons.
 	mark:ClearAllPoints()
 	mark.text:SetText(text)
 	UI.Color(mark.text, color)
-	local width = mark.text:GetStringWidth()
-	-- Icon and gold together stand over the middle.
-	mark:SetPoint("BOTTOM", plate, "TOP", Compat.IsSecret(width) and 0 or -(width + 3) / 2, 6)
+	placeMark(mark, plate)
 	mark:Show()
+end
+
+-- A nameplate addon makes its frame when a plate is first used, and may hear of
+-- the plate after this addon does.
+local function plateAdded(unit)
+	drawMark(unit)
+	if marks[unit] then
+		Bus:After(0, function()
+			if marks[unit] then
+				drawMark(unit)
+			end
+		end)
+	end
 end
 
 local function drawAllMarks()
@@ -185,8 +244,13 @@ Bus:On("READY", function()
 		drawAllMarks()
 		drawPins()
 	end)
-	Bus:OnEvent("NAME_PLATE_UNIT_ADDED", drawMark)
+	Bus:OnEvent("NAME_PLATE_UNIT_ADDED", plateAdded)
 	Bus:OnEvent("NAME_PLATE_UNIT_REMOVED", clearMark)
+	Bus:OnEvent("UNIT_NAME_UPDATE", function(unit)
+		if Compat.IsPlate(unit) then
+			drawMark(unit)
+		end
+	end)
 	EventUtil.ContinueOnAddOnLoaded("Blizzard_WorldMap", function()
 		local function draw()
 			Bus.Run(drawPins)
@@ -204,7 +268,7 @@ Bus:On("SEEN_CHANGED", drawPins)
 Bus:On("GRUDGE", drawAllMarks)
 Bus:On("GRUDGE_GONE", drawAllMarks)
 Bus:On("SETTING", function(name)
-	if name == "plates" then
+	if name == "plates" or name == "plateSide" or name == "plateGap" then
 		drawAllMarks()
 	elseif name == "mapPins" then
 		drawPins()

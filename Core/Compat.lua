@@ -70,6 +70,11 @@ function Compat.UnitLook(unit)
 	return { name = name, class = class, race = race, sex = sex, level = math.max(0, level), guild = guild or "" }
 end
 
+-- For events that come for every kind of unit.
+function Compat.IsPlate(unit)
+	return not isSecret(unit) and type(unit) == "string" and unit:find("^nameplate%d+$") ~= nil
+end
+
 function Compat.UnitGUID(unit)
 	local guid = UnitGUID(unit)
 	if isSecret(guid) or guid == nil then

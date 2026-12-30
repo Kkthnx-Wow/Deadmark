@@ -115,6 +115,8 @@ end
 
 -- Sharing
 
+local NAMES = 10 -- in one question
+
 function Faces.Pack(face)
 	return table.concat({
 		Codec.Escape(face.name), Codec.ToBase36(face.class), Codec.ToBase36(face.race), Codec.ToBase36(face.sex),
@@ -136,15 +138,16 @@ end
 -- Asks everybody near for the faces of wanted players that we do not have. A
 -- message can get lost, so once more after three minutes, then rarely.
 function Faces:AskMissing()
-	local now, line = GetTime(), ""
+	local now, line, count = GetTime(), "", 0
 	for key, ids in pairs(Ledger:Wanted().names) do
 		local before = asked[key]
 		if not faces[key] and not (before and now - before.at < (before.times == 1 and 170 or ASK_AGAIN)) then
 			local view = Ledger:View(ids[1])
 			local more = line .. ";" .. Codec.Escape(view.target)
-			if #more > 240 then
+			if #more > 240 or count == NAMES then
 				break
 			end
+			count = count + 1
 			asked[key], line = { at = now, times = before and before.times + 1 or 1 }, more
 		end
 	end
@@ -160,7 +163,7 @@ end
 
 -- Somebody asks. All who know wait a little; the first answer silences the rest.
 function Faces:Answer(names)
-	for i = 1, math.min(#names, 10) do
+	for i = 1, math.min(#names, NAMES) do
 		local name = Codec.Unescape(names[i])
 		local face = self:Of(name)
 		if face and self.MayShare(face) then
@@ -326,6 +329,12 @@ function Faces:Start()
 	watch("UPDATE_MOUSEOVER_UNIT", "mouseover")
 	watch("PLAYER_TARGET_CHANGED", "target")
 	watch("NAME_PLATE_UNIT_ADDED")
+	-- A nameplate can come before the name on it.
+	Bus:OnEvent("UNIT_NAME_UPDATE", function(unit)
+		if Compat.IsPlate(unit) then
+			self:Look(unit)
+		end
+	end)
 	Bus:OnEvent("PLAYER_LEVEL_UP", function()
 		-- The new level is there a moment later.
 		Bus:After(2, function()

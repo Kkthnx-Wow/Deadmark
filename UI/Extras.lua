@@ -1,7 +1,8 @@
 -- Deadmark: UI/Extras.lua
 -- Author: Josh "Kkthnx" Russell
 --
--- Around the window: tracker, minimap button, tooltip, options, commands.
+-- Around the window: tracker, minimap button, tooltip, right-click menu, options,
+-- commands.
 local _, ns = ...
 local L, Ledger, Contracts, Compat, Bus, UI = ns.L, ns.Ledger, ns.Contracts, ns.Compat, ns.Bus, ns.UI
 
@@ -46,7 +47,7 @@ local function buildTracker()
 		line:SetPoint("TOPLEFT", 0, -HEAD - (i - 1) * LINE)
 		local back = line:CreateTexture(nil, "BACKGROUND")
 		back:SetAllPoints()
-		back:SetColorTexture(0, 0, 0, 0.72)
+		back:SetColorTexture(0, 0, 0, 0.88)
 		local light = line:CreateTexture(nil, "HIGHLIGHT")
 		light:SetAllPoints()
 		light:SetColorTexture(1, 0.85, 0.55, 0.12)
@@ -192,6 +193,62 @@ local function addToTooltip(tooltip)
 	tooltip:AddLine(L["Wanted: %s"]:format(UI.Money(Ledger:RewardOf(ids))), 1, 0.45, 0.32)
 end
 
+-- The game's right-click menu of an enemy. Lines may only be added to a menu the
+-- game opens; opening one from here crashed this client. In this order: the game's
+-- target frame, unit frames of addons, the focus frame.
+local MENUS = { "ENEMY_PLAYER", "PLAYER", "FOCUS" }
+
+local function addToMenu(root, context)
+	if Compat.IsSecret(context) or type(context) ~= "table" then
+		return
+	end
+	local unit = context.unit
+	if Compat.IsSecret(unit) or type(unit) ~= "string" or not Compat.IsEnemyPlayer(unit) then
+		return
+	end
+	-- Kept now: another enemy can be the target by the time of the click.
+	local name = Compat.UnitName(unit)
+	if not name then
+		return
+	end
+	-- One's own first: gold is added there, and a second one is not allowed.
+	local shown, own
+	for _, id in ipairs(Ledger:BountiesOn(name) or {}) do
+		local view = Ledger:View(id)
+		if view and not own then
+			own = Contracts.IsMe(view.poster)
+			shown = (own or not shown) and view or shown
+		end
+	end
+	-- "true" drops a heading the game has queued but has nothing to put under.
+	root:QueueDivider(true)
+	root:QueueTitle(L["Deadmark"])
+	if not own then
+		root:CreateButton(L["Post a bounty"], function()
+			Bus.Run(function()
+				UI:Open()
+				UI.Detail:ShowPost(name)
+			end)
+		end)
+	end
+	if shown then
+		root:CreateButton(L["Show the bounty: %s"]:format(UI.Money(shown.total)), function()
+			Bus.Run(UI.Open, UI, shown.id)
+		end)
+	end
+end
+
+local function buildMenus()
+	if not (Menu and Menu.ModifyMenu) then
+		return
+	end
+	for _, which in ipairs(MENUS) do
+		Menu.ModifyMenu("MENU_UNIT_" .. which, function(_, root, context)
+			Bus.Run(addToMenu, root, context)
+		end)
+	end
+end
+
 -- Options
 
 local category
@@ -204,17 +261,37 @@ local function buildOptions()
 		end, function(value)
 			ns.settings:Set(name, value)
 		end)
-		Settings.CreateCheckbox(category, setting, tip)
+		return Settings.CreateCheckbox(category, setting, tip)
 	end
-	box("shareSightings", L["Share sightings"], L["When you see a wanted player in the open world, tell others where. Your name goes with it."])
-	box("toasts", L["Show toasts"], L["Hunts, kills and payments in your own contracts. Turning this off also turns off the toasts below."])
-	box("newBounties", L["Toast for each new bounty"], L["Also for bounties you have no part in."])
-	box("nearby", L["Toast when a wanted player is near"], L["Shows once in five minutes for each player you see yourself."])
-	box("grudges", L["Toast when an enemy kills you, and for revenge"], L["Click it to post a bounty. Without the toast they are still listed on the Grudges page."])
+	local function slider(name, title, tip, low, high, step, format)
+		local setting = Settings.RegisterProxySetting(category, "Deadmark_" .. name, Settings.VarType.Number, title, ns.settings.defaults[name], function()
+			return ns.settings:Get(name)
+		end, function(value)
+			ns.settings:Set(name, math.floor(value + 0.5))
+		end)
+		local options = Settings.CreateSliderOptions(low, high, step)
+		options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, format)
+		return Settings.CreateSlider(category, setting, options, tip)
+	end
+	box("shareSightings", L["Share sightings"], L["When you see a wanted player in the open world, tell others where, and what they look like. A kill you report always says where it was. Your name goes with it."])
+	box("toasts", L["Show alerts"], L["Hunts, kills and payments in your own contracts. Turning this off also turns off the alerts below."])
+	box("newBounties", L["Alert for each new bounty"], L["Also for bounties you have no part in."])
+	box("nearby", L["Alert when a wanted player is near"], L["Shows once in five minutes for each player you see yourself."])
+	box("grudges", L["Alert when an enemy kills you, and for revenge"], L["Click it to post a bounty. Without the alert they are still listed on the Grudges page."])
 	box("killShots", L["Screenshot of your bounty kills"], L["Taken when the game records a kill that earns a reward. It shows the whole screen, chat too, stays in the Screenshots folder of the game and is never sent."])
-	box("plates", L["Mark on nameplates"], L["Shows the reward above a wanted player, and above an enemy how often they have killed you."])
+	local plates = box("plates", L["Mark on nameplates"], L["Shows the reward at a wanted player's nameplate, and at an enemy's how often they have killed you."])
+	local sides = { L["Automatic"], L["Above"], L["Right"], L["Below"], L["Left"] }
+	local side = slider("plateSide", L["Side of the nameplate"], L["Automatic puts the mark above the game's own nameplates, and to the right of those from Plater, Threat Plates and interfaces built on oUF."], 1, #sides, 1, function(value)
+		return sides[math.floor(value + 0.5)]
+	end)
+	local gap = slider("plateGap", L["Distance from the nameplate"], L["Raise it when the mark covers a name or an icon."], 0, 80, 2)
+	for _, below in ipairs({ side, gap }) do
+		below:SetParentInitializer(plates, function()
+			return ns.settings:Get("plates")
+		end)
+	end
 	box("mapPins", L["Pins on the world map"], L["Where wanted players were seen in the last quarter of an hour."])
-	box("sound", L["Play sounds"], L["In the window and with toasts."])
+	box("sound", L["Play sounds"], L["In the window and with alerts."])
 	box("tracker", L["Show the tracker"], L["A small list of your hunts, debts and unpaid kills. It hides when there is nothing in it."])
 	box("tooltip", L["Reward in tooltips"], L["Shows the reward when you point at a wanted player."])
 	box("minimap", L["Minimap button"], L["Opens the board."])
@@ -289,7 +366,7 @@ end
 function commands.help()
 	say(L["commands:"])
 	print("  /deadmark - " .. L["open or close the board"])
-	print("  /deadmark post [name] - " .. L["post a bounty; without a name, on your target"])
+	print("  /deadmark post [name] - " .. L["open the form for a bounty; without a name, on your target"])
 	print("  /deadmark ignore [name], unignore name - " .. L["keep a player off your board"])
 	print("  /deadmark options, status")
 end
@@ -335,6 +412,7 @@ Bus:On("READY", function()
 	end)
 	buildPin()
 	buildOptions()
+	buildMenus()
 	TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip)
 		Bus.Run(addToTooltip, tooltip)
 	end)

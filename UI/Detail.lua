@@ -710,9 +710,9 @@ function Detail:Refresh()
 				{ L["Where"], place or L["unknown place"] },
 				{ L["Your revenge"], L["Kills: %d"]:format(grudge.evened or 0), even and "good" or nil },
 			},
-			hint = L["Only you see this list. Nothing of it is sent."],
+			hint = L["Only you see this list. A bounty shares what they look like, not the score."],
 			actions = {
-				ids and { L["Look at the bounty"], function()
+				ids and { L["Show the bounty"], function()
 					UI:Select(ids[1])
 				end } or { L["Post a bounty"], function()
 					self:ShowPost(grudge.name)
@@ -737,8 +737,8 @@ function Detail:Refresh()
 			end
 		end
 	end
-	draw({ head = L["NOTICE BOARD"], name = L["Deadmark"], icon = UI.ICON, text = UI.page == 1 and L["Pick a poster to read it, claim the hunt or add gold."] or L["Pick an entry to read it."], actions = {}, facts = {
-		{ L["How it works"], L["Post a bounty on an enemy. A hunter claims it and gets the kill. You pay by trade or mail."] },
+	draw({ head = L["NOTICE BOARD"], name = L["Deadmark"], icon = UI.ICON, text = UI.page == 1 and L["Pick a bounty to read it, claim the hunt or add gold."] or L["Pick an entry to read it."], actions = {}, facts = {
+		{ L["How it works"], L["Right-click an enemy's target frame, or click Post a bounty. A hunter claims it and gets the kill. You pay by trade or mail."] },
 		{ L["Your gold"], L["It stays in your bags until you pay. No addon can hold or send gold."] },
 		{ L["Trust"], L["The Reputation page shows who pays and who kills."] },
 		{ L["Your record"], L["Kills: %d, earned %s"]:format(mine.kills, UI.Money(mine.earned)) },

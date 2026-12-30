@@ -2,17 +2,16 @@
 -- Author: Josh "Kkthnx" Russell
 --
 -- Stand-in for frames. It keeps scripts, text, events and whether something is
--- shown; every other method does nothing. A name in MISSING raises an error, so
--- a wrong template is noticed.
+-- shown; every other method does nothing. A template that is not in
+-- KNOWN_TEMPLATES raises an error, so a wrong one is noticed.
 local M = {}
 
 local KNOWN_TEMPLATES = {
-	NineSlicePanelTemplate = true, DialogBorderDarkTemplate = true, UIPanelCloseButtonNoScripts = true, PortraitFrameTemplate = true, PanelTabButtonTemplate = true, SharedButtonSmallTemplate = true, SharedButtonLargeTemplate = true,
-	InputBoxTemplate = true, InputBoxInstructionsTemplate = true, SearchBoxTemplate = true,
+	NineSlicePanelTemplate = true, DialogBorderDarkTemplate = true, UIPanelCloseButtonNoScripts = true, PanelTabButtonTemplate = true, SharedButtonSmallTemplate = true, SharedButtonLargeTemplate = true,
+	InputBoxTemplate = true, SearchBoxTemplate = true,
 	UICheckButtonTemplate = true, MoneyInputFrameTemplate = true, WowScrollBoxList = true,
 	MinimalScrollBar = true, InsetFrameTemplate = true,
-	UIPanelCloseButton = true, ThinGoldEdgeTemplate = true, TooltipBackdropTemplate = true,
-	InputScrollFrameTemplate = true, DeadmarkToastTemplate = true, BackdropTemplate = true, ButtonFrameTemplate = true,
+	DeadmarkToastTemplate = true,
 }
 
 function M.install(c, G)
@@ -177,7 +176,11 @@ function M.install(c, G)
 	G.EventUtil = { ContinueOnAddOnLoaded = function(_, fn) fn() end }
 	c.plates = {}
 	G.C_NamePlate = { GetNamePlateForUnit = function(unit)
-		c.plates[unit] = c.plates[unit] or object("Frame", nil, G.UIParent)
+		if not c.plates[unit] then
+			c.plates[unit] = object("Frame", nil, G.UIParent)
+			-- An unknown name would come back as a method.
+			c.plates[unit].unitFrame, c.plates[unit].TPFrame = false, false
+		end
 		return c.plates[unit]
 	end }
 	G.WorldMapFrame = object("Frame", "WorldMapFrame", G.UIParent)
@@ -190,13 +193,9 @@ function M.install(c, G)
 	G.StaticPopup_Show = function(which, a, b, data) c.popup = { which = which, data = data, text = a } end
 	G.PanelTemplates_SetNumTabs = function() end
 	G.PanelTemplates_SetTab = function(f, id) f.selectedTab = id end
-	G.PanelTemplates_TabResize = function() end
 	G.MoneyInputFrame_GetCopper = function(f) return f.amount or 0 end
 	G.MoneyInputFrame_SetCopper = function(f, v) f.amount = v end
 	G.MoneyInputFrame_ResetMoney = function(f) f.amount = 0 end
-	G.MoneyInputFrame_SetOnValueChangedFunc = function() end
-	G.MoneyInputFrame_SetGoldOnly = function() end
-	G.C_CurrencyInfo = { GetCoinTextureString = function(v) return math.floor(v / 10000) .. "g" end }
 	G.GetMoneyString = function(v) return math.floor(v / 10000) .. "g" end
 	G.CreateDataProvider = function(list) return { list = list } end
 	local function view()
@@ -215,7 +214,6 @@ function M.install(c, G)
 		AddManagedScrollBarVisibilityBehavior = function() end,
 	}
 	G.ScrollBoxConstants = { RetainScrollPosition = true }
-	G.CreateAnchor = function() return {} end
 	G.CreateColor = function(r, g, b) return { r = r, g = g, b = b, GetRGB = function() return r, g, b end } end
 	c.shots = 0
 	G.Screenshot = function() c.shots = c.shots + 1 end
@@ -231,11 +229,22 @@ function M.install(c, G)
 	}
 	G.TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) c.tooltip = fn end }
 	G.Enum = { TooltipDataType = { Unit = 2 } }
+	c.menus = {}
+	G.Menu = { ModifyMenu = function(tag, fn) c.menus[tag] = fn end }
+	c.options = {}
+	G.MinimalSliderWithSteppersMixin = { Label = { Right = 2 } }
 	G.Settings = {
 		RegisterVerticalLayoutCategory = function() return { GetID = function() return 7 end }, {} end,
-		RegisterProxySetting = function(_, _, _, _, _, get, set) return { get = get, set = set } end,
-		CreateCheckbox = function() end, RegisterAddOnCategory = function() end, OpenToCategory = function() end,
-		VarType = { Boolean = "boolean" },
+		RegisterProxySetting = function(_, name, _, _, _, get, set) c.options[name] = { get = get, set = set } return c.options[name] end,
+		CreateCheckbox = function() return {} end, RegisterAddOnCategory = function() end, OpenToCategory = function() end,
+		CreateSliderOptions = function(low, high, rate)
+			return { low = low, high = high, rate = rate, SetLabelFormatter = function(self, _, fn) self.format = fn end }
+		end,
+		CreateSlider = function(_, setting, options)
+			setting.slider = options
+			return { SetParentInitializer = function(_, parent, on) assert(parent) setting.on = on end }
+		end,
+		VarType = { Boolean = "boolean", Number = "number" },
 	}
 	G.LinkUtil = { RegisterLinkHandler = function(_, fn) c.link = fn end }
 end

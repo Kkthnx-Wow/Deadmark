@@ -121,7 +121,7 @@ local own = {
 		return L["Kill does not count"], L["You missed a condition on %s."]:format(view.target)
 	end,
 	taken = function(view)
-		return L["Somebody else's hunt"], L["%s holds the claim. The poster may still pay you."]:format(view.claim and view.claim.author or view.target)
+		return L["Somebody else's hunt"], L["%s holds the claim. The poster may still pay you."]:format(view.claim and view.claim.author or L["Somebody else"])
 	end,
 	second = function(view)
 		return L["Kill recorded"], L["%s reported a kill first. The poster decides who is paid."]:format(view.hunter or view.target)

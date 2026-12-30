@@ -1,8 +1,9 @@
 -- Deadmark: Core/Grudges.lua
 -- Author: Josh "Kkthnx" Russell
 --
--- Who killed the player in the open world, so that a bounty is one click away.
--- Kept on this computer only; nothing of it is ever sent.
+-- Who killed the player in the open world, so that a bounty is easy to post.
+-- Kept on this computer. Only what they look like is shared, and only with a
+-- bounty of one's own (Faces:Adopt).
 local _, ns = ...
 local Compat, Bus = ns.Compat, ns.Bus
 

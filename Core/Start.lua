@@ -5,7 +5,7 @@
 local addonName, ns = ...
 local Bus, Ledger, Compat = ns.Bus, ns.Ledger, ns.Compat
 
-ns.version = "0.1.3"
+ns.version = "0.1.4"
 
 ns.settings = ns.Store.New({
 	shareSightings = true,
@@ -20,6 +20,8 @@ ns.settings = ns.Store.New({
 	grudges = true,
 	killShots = true,
 	plates = true,
+	plateSide = 1,
+	plateGap = 12,
 	mapPins = true,
 }, function(name)
 	Bus:Emit("SETTING", name)

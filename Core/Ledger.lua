@@ -72,6 +72,7 @@ function Ledger:Load(saved)
 					rec.from = type(rec.from) == "string" and rec.from or nil
 					rec.held = type(rec.held) == "number" and rec.held or nil
 					rec.owed = type(rec.owed) == "number" and rec.owed or nil
+					rec.capped = type(rec.capped) == "number" and rec.capped or nil
 					rec.born = type(rec.born) == "number" and rec.born or nil
 					rec.tardy = type(rec.tardy) == "number" and rec.tardy or nil
 				end
@@ -149,6 +150,7 @@ function check.C(rec, now)
 		and rec.reward > 0
 		and rec.reward <= Ledger.MAX_REWARD
 		and rec.created <= rec.ts
+		and rec.created <= now + MINUTE
 		and rec.created > now - TOO_OLD
 		and rec.expires > rec.created
 		and rec.expires <= rec.created + Ledger.MAX_LIFE
@@ -203,7 +205,9 @@ local function keepsPromises(old, new)
 	elseif new.t == "S" or new.t == "R" or new.t == "P" then
 		return new.amount >= old.amount
 	elseif new.t == "K" then
-		return new.at >= old.at
+		-- The same kill with other circumstances is a new report: one that missed the
+		-- conditions could wait unseen and take an early place later.
+		return new.at > old.at or new.at == old.at and new.flags == old.flags
 	elseif new.t == "L" then
 		return new.since >= old.since
 	end
@@ -263,15 +267,16 @@ function Ledger:ClearRoom(author, now, direct, sender)
 	-- never one the player is in. counts: only from whoever has the most, and more
 	-- than least. only: of this author.
 	local function giveUp(isDirect, closed, counts, least, only)
-		local best, bestN, oldest
+		local best, bestN, oldest, bestKills
 		for id, entry in pairs(self.contracts) do
 			local contract, view = entry.records.C, self:View(id, now)
 			if (contract.direct or false) == isDirect and view.closed == closed then
 				local who = Compat.Key(isDirect and contract.author or contract.from or "")
-				local n = counts and counts[who] or 0
+				-- Those with a kill go last: they are somebody's reputation.
+				local n, killed = counts and counts[who] or 0, #view.kills > 0 and 1 or 0
 				if (not counts or n > least) and (not only or who == only)
-					and (not best or n > bestN or n == bestN and contract.created < oldest) and not ns.Contracts:Involved(view) then
-					best, bestN, oldest = id, n, contract.created
+					and (not best or n > bestN or n == bestN and (killed < bestKills or killed == bestKills and contract.created < oldest)) and not ns.Contracts:Involved(view) then
+					best, bestN, oldest, bestKills = id, n, contract.created, killed
 				end
 			end
 		end
@@ -302,12 +307,13 @@ end
 
 -- One record of this type more? The more somebody has in a contract, and the
 -- less they have to do with it, the sooner theirs give way. Hearsay goes first.
-local function clearRecordRoom(entry, new, direct)
+local function clearRecordRoom(entry, new, direct, sender)
 	local records, counts, n = entry.records, {}, 0
 	for _, rec in pairs(records) do
 		if rec.t == new.t then
+			-- What others said in a name takes nothing from its owner.
 			local key = Compat.Key(rec.author)
-			counts[key], n = (counts[key] or 0) + 1, n + 1
+			counts[key], n = (counts[key] or 0) + ((rec.direct or not direct) and 1 or 0), n + 1
 		end
 	end
 	-- Payers and hunters get more room, but not for more witness reports.
@@ -326,7 +332,25 @@ local function clearRecordRoom(entry, new, direct)
 	elseif n < MAX_PER_TYPE[new.t] then
 		return true
 	elseif not direct then
-		return false
+		-- Whoever brought the most hearsay gives way.
+		local brought, from = {}, Compat.Key(sender or "")
+		for key, rec in pairs(records) do
+			if rec.t == new.t and not rec.direct then
+				local who = Compat.Key(rec.from or "")
+				brought[who] = brought[who] or { n = 0, key = key }
+				brought[who].n = brought[who].n + 1
+			end
+		end
+		local victim, most = nil, (brought[from] and brought[from].n or 0) + 1
+		for _, theirs in pairs(brought) do
+			if theirs.n > most then
+				victim, most = theirs.key, theirs.n
+			end
+		end
+		if victim then
+			records[victim] = nil
+		end
+		return victim ~= nil
 	end
 	local victim, most = nil, mine > 0 and mine + 1 or 0
 	for key, rec in pairs(records) do
@@ -458,13 +482,23 @@ function Ledger:Accept(rec, direct, now, sender)
 	end
 	if rec.t == "L" and rec.off == 0 and direct and not self:MayHold(rec.id, rec.author, rec.ts, rec.since, now) then
 		return "refused"
-	elseif entry and not old and not clearRecordRoom(entry, rec, direct) then
+	elseif entry and not old and not clearRecordRoom(entry, rec, direct, sender) then
 		return "refused"
 	end
 
 	if rec.t == "C" and old and old.direct then
 		local owed = math.max(old.owed or 0, old.reward)
 		rec.owed = owed > rec.reward and owed or nil
+	end
+	-- Who has paid all they owed can add no debt afterwards, or a closed deal
+	-- would open again. A part payment does not count.
+	if old and old.direct and direct and (rec.t == "C" or rec.t == "P") then
+		rec.capped = old.capped
+		for _, payer in ipairs(self:View(rec.id, now).payers) do
+			if payer.settled and same(payer.name, rec.author) and rec.ts > payer.settledAt then
+				rec.capped = payer.owes
+			end
+		end
 	end
 	rec.direct = direct or nil
 	rec.from = not direct and sender or nil
@@ -501,9 +535,10 @@ function Ledger:Accept(rec, direct, now, sender)
 		if old and (old.off == 0 or rec.off == 1 or owed) and (old.direct or not old.void and not old.tardy) then
 			rec.void, rec.tardy = old.void, old.tardy
 			-- The author can send it again with a later date, so the first one counts.
-			rec.born = old.direct and (old.born or old.ts) or nil
+			rec.born = old.direct and (old.born or old.ts) or math.min(rec.ts, now)
 		else
 			local kill = view.kill
+			rec.born = math.min(rec.ts, now)
 			rec.void = view.state == "paid" or nil
 			rec.tardy = kill and not kill.stale and not (justLoggedIn(kill.rec, now) and rec.ts <= kill.rec.at) and kill.rec.at or nil
 		end
@@ -595,8 +630,8 @@ local function build(entry, now)
 		contract = contract,
 		target = contract.target,
 		poster = contract.author,
-		payers = { { name = contract.author, owes = contract.owed or contract.reward } },
-		total = contract.owed or contract.reward,
+		payers = { { name = contract.author, owes = contract.capped or contract.owed or contract.reward } },
+		total = contract.capped or contract.owed or contract.reward,
 		kills = {},
 		disputes = {},
 		hearsay = not contract.direct,
@@ -615,6 +650,9 @@ local function build(entry, now)
 	-- Kills that fit the contract. The poster decides which one gets the gold:
 	-- paying picks a hunter, a dispute turns a kill down. Both stay on record.
 	local kills, pledges, claims = {}, {}, {}
+	-- Who pays has to hear of a kill, however long they were away.
+	local me = Compat.Key(ns.me)
+	local payer = me == poster or direct("P;" .. me) ~= nil
 	for _, rec in pairs(records) do
 		local author = Compat.Key(rec.author)
 		if not rec.direct then
@@ -630,10 +668,9 @@ local function build(entry, now)
 			local paid = sent ~= nil and (direct("R;" .. author .. ";" .. poster) ~= nil
 				or not (no and no.off ~= 1 and no.ts > sent.ts and (no.off == 2 or no.at == rec.at)))
 			local age = rec.seen - rec.at
-			if rec.at >= contract.created - SLOW_CLOCK and rec.at <= contract.expires + MINUTE and Ledger.Meets(contract.cond, rec.flags) and (paid or age <= MAX_KILL_AGE) then
-				local doubt = direct("D;" .. poster .. ";" .. author)
+			if paid or rec.at >= contract.created - SLOW_CLOCK and rec.at <= contract.expires + MINUTE and Ledger.Meets(contract.cond, rec.flags) and (payer or age <= MAX_KILL_AGE) then
 				-- One doubt turns down one kill, off = 2 all of this hunter.
-				local all = doubt ~= nil and doubt.off == 2
+				local all = no ~= nil and no.off == 2
 				kills[author] = {
 					rec = rec,
 					witnesses = 0, -- who saw the hunter do it
@@ -642,7 +679,8 @@ local function build(entry, now)
 					blocked = false,
 					claimed = false,
 					paid = paid,
-					rejected = not paid and doubt ~= nil and doubt.off ~= 1 and (all or doubt.at == rec.at),
+					paidAt = paid and sent.ts or nil,
+					rejected = not paid and no ~= nil and no.off ~= 1 and (all or no.at == rec.at),
 				}
 			end
 		elseif rec.t == "P" then
@@ -657,17 +695,17 @@ local function build(entry, now)
 	for author, rec in pairs(pledges) do
 		local own, owes = kills[author], rec.off == 0
 		if owes then
-			owes = not rec.void and not (own and rec.ts > own.rec.ts and own.rec.seen <= rec.ts + MINUTE)
+			owes = not rec.void and not (own and not own.rejected and rec.ts > own.rec.ts and own.rec.seen <= rec.ts + MINUTE)
 		else
 			for other, kill in pairs(kills) do
-				if other ~= author and not kill.rejected and (rec.late or kill.rec.at <= rec.ts) then
+				if other ~= author and not kill.rejected and (kill.paid or not kill.stale) and (rec.late or kill.rec.at <= rec.ts) then
 					owes = true
 				end
 			end
 		end
 		if owes then
-			view.payers[#view.payers + 1] = { name = rec.author, owes = rec.amount }
-			view.total = view.total + rec.amount
+			view.payers[#view.payers + 1] = { name = rec.author, owes = rec.capped or rec.amount }
+			view.total = view.total + (rec.capped or rec.amount)
 			kills[author], claims[author] = nil, nil
 		end
 	end
@@ -690,12 +728,14 @@ local function build(entry, now)
 
 	for author, kill in pairs(kills) do
 		local at, own = kill.rec.at, claims[author]
-		if own and not covers(own, at) then
+		-- A date ahead of its arrival does not wait for a claim to end.
+		local when = math.min(at, kill.rec.seen)
+		if own and not covers(own, when) then
 			own = nil
 		end
 		kill.claimed = own ~= nil
 		for other, claim in pairs(claims) do
-			if other ~= author and covers(claim, at) and not (own and before(own, claim)) then
+			if other ~= author and covers(claim, when) and not (own and before(own, claim)) then
 				kill.blocked = true
 			end
 		end
@@ -717,9 +757,8 @@ local function build(entry, now)
 	table.sort(view.kills, bestKill)
 	view.kill = view.kills[1]
 	for _, kill in ipairs(view.kills) do
-		if kill.paid then
+		if kill.paid and not (view.kill.paid and view.kill.paidAt <= kill.paidAt) then
 			view.kill = kill
-			break
 		end
 	end
 	-- Against somebody's claim a kill only counts when the poster pays for it.
@@ -795,8 +834,8 @@ local function build(entry, now)
 			local byPayer, aboutPayer = false, false
 			for _, payer in ipairs(view.payers) do
 				local key = Compat.Key(payer.name)
-				byPayer = byPayer or key == author
-				aboutPayer = aboutPayer or key == about
+				byPayer = byPayer or key == author and not (about == hunterKey and payer.confirmed)
+				aboutPayer = aboutPayer or key == about and not payer.settled
 			end
 			local kill = kills[about]
 			if byPayer and kill and (kill.rec.at == rec.at or kill.rejected and author == poster) then

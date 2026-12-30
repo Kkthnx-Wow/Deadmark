@@ -265,6 +265,10 @@ local function ask(name, id, wait)
 	if asked[key .. id] and GetTime() - asked[key .. id] < (wait or 60) then
 		return
 	end
+	-- Before it is noted, or a list of made-up bounties fills the memory.
+	if heard[key] and not within(heard[key], "wanted", ASK_LIMIT * ASK_BATCH) then
+		return
+	end
 	asked[key .. id] = GetTime()
 	local list = questions[key]
 	if list then
@@ -393,7 +397,7 @@ local function receive(sender, route, parts, live)
 		return
 	end
 	local waiting = relays[rec.id .. Ledger.RecordKey(rec)]
-	if waiting and waiting.rec.rev == rec.rev then
+	if waiting and Codec.Encode(waiting.rec) == Codec.Encode(rec) then
 		waiting.routes[route] = true
 	end
 	local direct = Ledger.Same(rec.author, sender)
@@ -478,6 +482,15 @@ function handlers.H(sender, route, parts)
 	if answered[key] and GetTime() - answered[key] < 600 then
 		return
 	end
+	-- The same hello comes through the channel, the guild and the group. One roll
+	-- for all of them, or a guild would answer three times as often.
+	local peer = heard[key]
+	if route ~= "WHISPER" then
+		if peer.rolledAt and GetTime() - peer.rolledAt < 30 then
+			return
+		end
+		peer.rolledAt = GetTime()
+	end
 	-- With many players on, a few answers are enough.
 	local peers = 0
 	for name in pairs(heard) do
@@ -501,7 +514,7 @@ function handlers.H(sender, route, parts)
 	end
 	-- Two boards can differ for good, when one is full. Once an hour is enough
 	-- to try again if neither has changed.
-	local peer, both = heard[key], parts[2] .. ";" .. table.concat(mine, ",")
+	local both = parts[2] .. ";" .. table.concat(mine, ",")
 	if peer.compared == both and GetTime() - peer.comparedAt < 3600 then
 		return
 	end

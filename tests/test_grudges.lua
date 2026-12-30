@@ -1,7 +1,7 @@
 -- Deadmark: tests/test_grudges.lua
 -- Author: Josh "Kkthnx" Russell
 --
--- Who killed the player, marks over nameplates, pins on the map, and the pages
+-- Who killed the player, marks at nameplates, pins on the map, and the pages
 -- that show them.
 local h = require("harness")
 local eq, GOLD = h.equal, 10000
@@ -237,6 +237,82 @@ do
 	-- It runs out while nothing else happens.
 	w:advance(24 * 3600 + 60)
 	eq(marked(1), false, "the mark outlived the bounty")
+	a.check()
+end
+
+-- Where the mark stands: over the game's own plates, beside those of oUF and
+-- others, and wherever the player puts it.
+do
+	local w, a = setup()
+	local function where(i)
+		local plate = a.plates["nameplate" .. i]
+		for _, f in ipairs(a.frames) do
+			local p = f:IsShown() and f.points and f.points[1]
+			if p and p[2] == plate and rawget(f, "text") then
+				eq(#f.points, 1, "one anchor")
+				eq(#f.text.points, 1, "one anchor of the text")
+				return p[1] .. " " .. p[3] .. " " .. (p[4] == 0 and "" or "x") .. " " .. p[5], p[4], f
+			end
+		end
+	end
+	for i = 1, 4 do a.units["nameplate" .. i] = { name = "Foe " .. i, guid = "Player-9-" .. i, faction = "Alliance", player = true } a.ns.Grudges:Add("Foe " .. i, nil, 1436, 0.5, 0.5) end
+	for i = 1, 4 do a.G.C_NamePlate.GetNamePlateForUnit("nameplate" .. i) end
+	a.plates.nameplate2.unitFrame = {}
+	a.plates.nameplate3.TPFrame = {}
+	for i = 1, 4 do a.fire("NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+	-- oUF hears of the fourth after this addon and makes its frame then.
+	eq((where(4)), "BOTTOM TOP x 12")
+	a.plates.nameplate4.unitFrame = {}
+	w:advance(1)
+	eq((where(1)), "BOTTOM TOP x 12")
+	for i = 2, 4 do
+		local at, x = where(i)
+		eq(at, "LEFT RIGHT x 0") eq(x, 34, "past what the other addon draws there")
+	end
+	local side, gap = a.options.Deadmark_plateSide, a.options.Deadmark_plateGap
+	eq(side.slider.low, 1) eq(side.slider.high, 5) eq(side.slider.format(3), "Right")
+	gap.set(30)
+	eq((where(1)), "BOTTOM TOP x 30", "moved at once")
+	for n, at in ipairs({ "", "BOTTOM TOP x 30", "LEFT RIGHT x 0", "TOP BOTTOM x -30", "RIGHT LEFT x 0" }) do
+		if n > 1 then
+			side.set(n)
+			for i = 1, 4 do eq((where(i)), at) end
+		end
+	end
+	-- Beside the bar, where an oUF plate has one.
+	local bar = a.G.CreateFrame("StatusBar", nil, a.plates.nameplate4)
+	rawset(bar, "IsObjectType", function() return true end)
+	a.plates.nameplate4.unitFrame = { Health = bar }
+	gap.set(20)
+	for _, f in ipairs(a.frames) do
+		if f.parent == a.plates.nameplate4 and rawget(f, "text") and f:IsShown() then eq(f.points[1][2], bar) end
+	end
+	a.plates.nameplate4.unitFrame = {}
+	gap.set(30)
+	eq(side.on(), true)
+	local _, x, mark = where(1)
+	eq(x, -30) eq(mark.text.points[1][1], "RIGHT", "the text on the outer side")
+	-- A number no version knows is as good as none.
+	a.ns.settings:Set("plateSide", 99)
+	eq((where(1)), "BOTTOM TOP x 30") eq((where(2)), "LEFT RIGHT x 0")
+	-- The name comes after the plate.
+	a.units.nameplate1.name = "Unknown"
+	a.G.UNKNOWNOBJECT = "Unknown"
+	a.fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+	a.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+	eq(where(1), nil)
+	a.units.nameplate1.name = "Foe 1"
+	a.fire("UNIT_NAME_UPDATE", a.secret)
+	a.fire("UNIT_NAME_UPDATE", "party1")
+	eq(where(1), nil)
+	a.fire("UNIT_NAME_UPDATE", "nameplate1")
+	assert(where(1))
+	-- Gone before the second look.
+	a.fire("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+	a.fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+	a.fire("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+	w:advance(1)
+	eq(where(2), nil)
 	a.check()
 end
 

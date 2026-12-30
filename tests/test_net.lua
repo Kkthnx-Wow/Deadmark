@@ -173,3 +173,55 @@ do
 	eq(count(new.ns.Ledger.contracts), 141)
 	old.check() new.check()
 end
+
+-- One login is heard through the channel and the guild. That is one roll of the
+-- dice, not two, or a guild would send the newcomer everything several times.
+do
+	local w = h.world()
+	local a = w:client("Mira Stormhold", { guild = "G" })
+	a.load(nil)
+	w:advance(60)
+	assert(a.ns.Contracts:Post("Vex Nightfall", GOLD, 48, 0))
+	w:advance(20)
+	local real, rolls, answers = math.random, {}, 0
+	local ear = a.G.C_ChatInfo.SendAddonMessage
+	a.G.C_ChatInfo.SendAddonMessage = function(prefix, message, route, target)
+		if target == "New Comer" and message:sub(2, 3) == "K;" then answers = answers + 1 end
+		return ear(prefix, message, route, target)
+	end
+	local function hello(name, route)
+		a.fire("CHAT_MSG_ADDON", "Deadmark", "1H;" .. ("zz,"):rep(29) .. "zz", route, name)
+	end
+	math.random = function(...)
+		if select("#", ...) > 0 then return real(...) end
+		return table.remove(rolls, 1) or 0
+	end
+	for i = 1, 30 do rolls = { 0.99 } hello("Old Hand" .. string.char(96 + i % 26 + 1) .. (i > 26 and "b" or ""), "CHANNEL") end
+	rolls = { 0.99 }
+	hello("New Comer", "CHANNEL")
+	hello("New Comer", "GUILD")
+	w:advance(20)
+	eq(answers, 0, "a second roll for the same login")
+	-- The next hello counts again.
+	w:advance(20)
+	hello("New Comer", "CHANNEL")
+	w:advance(20)
+	math.random = real
+	assert(answers > 0)
+	a.check()
+end
+
+-- A question for faces never holds more names than anybody answers.
+do
+	local w = h.world()
+	local a = w:client("Mira Stormhold")
+	a.load(nil)
+	w:advance(60)
+	local asked, names = {}, {}
+	for i = 1, 23 do names["n" .. i] = { "x" } end
+	a.ns.Net.AskFaces = function(_, line) asked[#asked + 1] = select(2, line:gsub(";", "")) end
+	a.ns.Ledger.Wanted = function() return { names = names } end
+	a.ns.Ledger.View = function() return { target = "Ab" } end
+	for _ = 1, 3 do a.ns.Faces:AskMissing() end
+	eq(table.concat(asked, ","), "10,10,3")
+end

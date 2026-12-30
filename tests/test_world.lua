@@ -42,7 +42,7 @@ do
 	a.fire("TRADE_CLOSED") b.fire("TRADE_CLOSED")
 	a.fire("UI_INFO_MESSAGE", 1, "Trade complete.") b.fire("UI_INFO_MESSAGE", 1, "Trade complete.")
 	w:advance(5)
-	eq(b.toasts, toastsBefore + 1) -- "Payment received", and not "Check your mail" as well
+	eq(b.toasts, toastsBefore + 1) -- "Payment received", and not "Payment sent" as well
 	w:advance(15)
 	for _, x in ipairs({ a, b, c }) do
 		eq(x.ns.Ledger:View(id).state, "paid", x.name)
