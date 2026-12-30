@@ -216,3 +216,50 @@ do
 	assert(next(same.ns.Ledger.contracts))
 	other.check()
 end
+
+-- The second yes may end the trade without an event of its own. The gold still
+-- counts, and gold for an item is still asked about.
+for _, sale in ipairs({ false, true }) do
+	local w = h.world()
+	local a, b = w:client("Mira Stormhold"), w:client("Hunt Er")
+	for _, x in ipairs({ a, b }) do
+		x.load(nil)
+		x.players["Player-9-VEX"] = "Vex Nightfall"
+	end
+	w:advance(60)
+	a.ns.Contracts:Post("Vex Nightfall", 5 * GOLD, 48, 0)
+	w:advance(5)
+	b.fire("PARTY_KILL", b.guid, "Player-9-VEX")
+	w:advance(5)
+	local id = next(a.ns.Ledger.contracts)
+	a.units.NPC, b.units.NPC = { name = b.name, player = true }, { name = a.name, player = true }
+	a.fire("TRADE_SHOW") b.fire("TRADE_SHOW")
+	a.trade[1], b.trade[2] = 5 * GOLD, 5 * GOLD
+	a.trade.gets, b.trade.gives = sale and "Axe" or nil, sale and "Axe" or nil
+	a.trade.slot, b.trade.slot = 7, 7 -- an enchant
+	a.fire("TRADE_ACCEPT_UPDATE", 1, 0) b.fire("TRADE_ACCEPT_UPDATE", 0, 1)
+	a.trade[1], b.trade[2] = 0, 0
+	a.fire("TRADE_ACCEPT_UPDATE", 0, 0) b.fire("TRADE_ACCEPT_UPDATE", 0, 0)
+	a.fire("UI_INFO_MESSAGE", 1, "Trade complete.") b.fire("UI_INFO_MESSAGE", 1, "Trade complete.")
+	w:advance(5)
+	h.equal(b.ns.Ledger:View(id).state, sale and "killed" or "paid")
+	a.check() b.check()
+end
+
+-- Gold shown, accepted once, then taken out again: nobody was paid.
+do
+	local w, a, b, _, id = setup()
+	b.fire("PARTY_KILL", b.guid, TGUID)
+	w:advance(3)
+	a.units.NPC, b.units.NPC = { name = b.name }, { name = a.name }
+	a.fire("TRADE_SHOW") b.fire("TRADE_SHOW")
+	a.trade[1], b.trade[2] = 5 * GOLD, 5 * GOLD
+	a.fire("TRADE_ACCEPT_UPDATE", 1, 0) b.fire("TRADE_ACCEPT_UPDATE", 0, 1)
+	a.trade[1], b.trade[2] = 0, 0
+	a.fire("TRADE_ACCEPT_UPDATE", 0, 0) b.fire("TRADE_ACCEPT_UPDATE", 0, 0)
+	a.fire("TRADE_ACCEPT_UPDATE", 1, 1) b.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+	a.fire("UI_INFO_MESSAGE", 1, "Trade complete.") b.fire("UI_INFO_MESSAGE", 1, "Trade complete.")
+	w:advance(5)
+	eq(b.ns.Ledger:View(id).state, "killed")
+	eq(b.ns.Ledger:View(id).payers[1].saysPaid, false)
+end

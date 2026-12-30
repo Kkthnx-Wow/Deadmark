@@ -131,7 +131,7 @@ end
 do
 	local w, mira, hunt, evil, _, id = setup()
 	local hash = hunt.ns.Compat.GuidHash(TGUID)
-	for i = 1, 12 do
+	for i = 1, 5 do
 		assert(evil.ns.Contracts:Post("Decoy " .. string.char(64 + i) .. "a", 1, 24, 0, "", hash))
 		w:advance(2)
 	end
@@ -211,7 +211,7 @@ do
 	local w, _, hunt, evil, wit = setup()
 	local now = math.floor(w.now)
 	local id = evil.ns.Ledger.MakeId(evil.name, now)
-	for reward, to in pairs({ [100 * GOLD] = hunt, [GOLD] = wit }) do
+	for reward, to in pairs({ [40 * GOLD] = hunt, [GOLD] = wit }) do
 		inject(w, evil, { t = "C", id = id, created = now, target = "No One", reward = reward, expires = now + DAY, cond = 0, off = 0, ghash = "", note = "" }, to.name)
 	end
 	assert(hunt.ns.Ledger:Hash(id) ~= wit.ns.Ledger:Hash(id), "the difference is seen")
@@ -546,7 +546,7 @@ do
 		eq(mira.ns.Ledger:View(id).claim.author, hunt.name)
 	end
 	local w, mira, _, evil = setup()
-	for i = 1, 5 do
+	for i = 1, 4 do
 		assert(mira.ns.Contracts:Post("Foe " .. string.char(65 + i) .. "a", GOLD, 48, 0))
 		w:advance(1)
 	end
@@ -823,7 +823,7 @@ do
 	w:advance(3)
 	assert(hunt.ns.Contracts:RecordReceived(id, mira.name, 5 * GOLD, "h"))
 	w:advance(DAY)
-	inject(w, evil, { t = "P", id = id, amount = 1000 * GOLD, off = 0 })
+	inject(w, evil, { t = "P", id = id, amount = 50 * GOLD, off = 0 })
 	eq(hunt.ns.Ledger:View(id).state, "paid")
 	eq(hunt.ns.Ledger:View(id).total, 5 * GOLD)
 end
@@ -884,4 +884,219 @@ do
 	w:advance(HOUR)
 	realKill(w, hunt)
 	eq(mira.ns.Ledger:View(id).kill, nil)
+end
+
+-- A pledge made after the kill cannot hold up the payment or complain, whatever
+-- its date and number say. One made in time is still owed.
+for _, trick in ipairs({ {}, { rev = 2 }, { back = 1800 }, { rumour = true, back = 1800 } }) do
+	local w, mira, hunt, evil, wit, id = setup()
+	w:advance(HOUR)
+	assert(wit.ns.Contracts:AddGold(id, GOLD))
+	w:advance(3)
+	realKill(w, hunt)
+	w:advance(5)
+	local ts = math.floor(w.now) - (trick.back or 0)
+	if trick.rumour then
+		inject(w, wit, { t = "P", id = id, author = evil.name, amount = 9 * GOLD, off = 0, ts = ts })
+	end
+	inject(w, evil, { t = "P", id = id, amount = 9 * GOLD, off = 0, rev = trick.rev, ts = ts })
+	inject(w, evil, { t = "D", id = id, about = hunt.name, off = 0, at = mira.ns.Ledger:View(id).kill.rec.at })
+	for _, x in ipairs({ mira, hunt }) do
+		local view = x.ns.Ledger:View(id)
+		eq(view.total, 6 * GOLD)
+		eq(#view.payers, 2)
+		eq(view.state, "killed")
+	end
+	-- The pledge made in time can still be raised, and stays owed.
+	inject(w, wit, { t = "P", id = id, amount = 2 * GOLD, off = 0, rev = 2 })
+	eq(hunt.ns.Ledger:View(id).total, 7 * GOLD)
+end
+
+-- A kill that is turned down opens the bounty again, and new pledges count.
+do
+	local w, mira, hunt, evil, wit, id = setup()
+	inject(w, evil, killRec(w, id))
+	assert(mira.ns.Contracts:Dispute(id))
+	w:advance(3)
+	assert(wit.ns.Contracts:AddGold(id, GOLD))
+	w:advance(3)
+	eq(hunt.ns.Ledger:View(id).total, 6 * GOLD)
+	realKill(w, hunt)
+	eq(hunt.ns.Ledger:View(id).total, 6 * GOLD)
+end
+
+-- A pledge made while the hunter was offline counts, even when they kill before
+-- their board has caught up.
+do
+	local w, mira, hunt, _, wit, id = setup()
+	hunt.online = false
+	w:advance(HOUR)
+	assert(wit.ns.Contracts:AddGold(id, GOLD))
+	w:advance(HOUR)
+	local back = w:client(hunt.name)
+	back.players[TGUID] = TARGET
+	back.load(hunt.G.DeadmarkDB)
+	w:advance(10)
+	realKill(w, back)
+	w:advance(300)
+	for _, x in ipairs({ mira, wit, back }) do eq(x.ns.Ledger:View(id).total, 6 * GOLD, x.name) end
+end
+
+-- Pledges, false kills and crashes, one after the other.
+local function deep(t)
+	if type(t) ~= "table" then return t end
+	local out = {}
+	for k, v in pairs(t) do out[k] = deep(v) end
+	return out
+end
+-- Logs in again with an older file, as after a crash.
+local function relog(w, x, file)
+	x.online = false
+	local y = w:client(x.name)
+	for k, v in pairs(x.players) do y.players[k] = v end
+	y.load(file)
+	return y
+end
+local function totals(id, want, ...)
+	for _, x in ipairs({ ... }) do eq(x.ns.Ledger:View(id).total, want * GOLD, x.name) end
+end
+
+-- A pledge that crosses a false kill counts for the next real one.
+do
+	local w, mira, hunt, evil, wit, id = setup()
+	inject(w, evil, killRec(w, id))
+	inject(w, wit, { t = "P", id = id, amount = 40 * GOLD, off = 0 })
+	totals(id, 5, hunt)
+	assert(mira.ns.Contracts:Dispute(id))
+	w:advance(HOUR)
+	totals(id, 45, mira, hunt)
+	realKill(w, hunt)
+	totals(id, 45, mira, hunt)
+end
+
+-- One that was taken back before the kill does not come back after it.
+do
+	local w, mira, hunt, evil, wit, id = setup()
+	inject(w, evil, { t = "P", id = id, amount = 1, off = 1 })
+	w:advance(100)
+	realKill(w, hunt)
+	inject(w, evil, { t = "P", id = id, rev = 2, amount = 40 * GOLD, off = 0 })
+	totals(id, 5, mira, hunt, wit)
+end
+
+-- A lost pledge that is restored after the kill is owed on the own board too.
+do
+	local w, mira, hunt, _, wit, id = setup()
+	local file = deep(wit.G.DeadmarkDB)
+	assert(wit.ns.Contracts:AddGold(id, 40 * GOLD))
+	w:advance(1200)
+	local back = relog(w, wit, file)
+	w:advance(20)
+	realKill(w, hunt)
+	w:advance(400)
+	back.ns.Ledger:Restore(id, math.floor(w.now))
+	w:advance(10)
+	totals(id, 45, mira, hunt, back)
+end
+
+-- A raise lost in a crash does not stand in the way of cancelling, and is still
+-- owed to who made the kill before that.
+for _, press in ipairs({ true, false }) do
+	local w, mira, hunt, evil, _, id = setup()
+	local file = deep(mira.G.DeadmarkDB)
+	assert(mira.ns.Contracts:AddGold(id, 5 * GOLD))
+	w:advance(60)
+	local back = relog(w, mira, file)
+	w:advance(400)
+	if press then back.ns.Ledger:Discard(id) end
+	assert(back.ns.Contracts:Cancel(id))
+	w:advance(60)
+	for _, x in ipairs({ back, hunt, evil }) do eq(x.ns.Ledger:View(id).state, "cancelled", x.name) end
+	totals(id, 10, hunt, evil)
+end
+
+-- "Not mine", and then a new pledge: everybody sees it.
+do
+	local w, mira, hunt, _, wit, id = setup()
+	local file = deep(wit.G.DeadmarkDB)
+	assert(wit.ns.Contracts:AddGold(id, 5 * GOLD))
+	w:advance(60)
+	assert(wit.ns.Contracts:Unpledge(id))
+	w:advance(60)
+	local back = relog(w, wit, file)
+	w:advance(400)
+	back.ns.Ledger:Discard(id)
+	assert(back.ns.Contracts:AddGold(id, 7 * GOLD))
+	w:advance(60)
+	totals(id, 12, mira, hunt, back)
+end
+
+-- A lie the player turned down does not hide what they really lost later.
+do
+	local w, mira, hunt, evil, _, id = setup()
+	inject(w, evil, { t = "S", id = id, author = mira.name, about = "Some One", amount = 1, via = "h" }, mira.name)
+	assert(mira.ns.Ledger:Lost(id))
+	mira.ns.Ledger:Discard(id)
+	eq(mira.ns.Ledger:Lost(id), nil)
+	local file = deep(mira.G.DeadmarkDB)
+	realKill(w, hunt)
+	assert(mira.ns.Contracts:RecordPaid(id, hunt.name, 5 * GOLD, "t"))
+	w:advance(10)
+	local back = relog(w, mira, file)
+	w:advance(900)
+	assert(back.ns.Ledger:Lost(id), "the payment")
+end
+
+-- Gold that came back, and a doubt after that: the next hunter can be paid.
+do
+	local w, mira, hunt, evil, _, id = setup()
+	inject(w, evil, killRec(w, id))
+	assert(mira.ns.Contracts:RecordPaid(id, evil.name, 5 * GOLD, "m"))
+	w:advance(60)
+	local kill = mira.ns.Ledger:View(id).kill.rec
+	inject(w, mira, { t = "D", id = id, about = evil.name, off = 0, at = kill.at })
+	eq(hunt.ns.Ledger:View(id).state, "open")
+	realKill(w, hunt)
+	eq(hunt.ns.Ledger:View(id).hunter, hunt.name)
+end
+
+-- Who missed that a pledge was taken back takes the smaller one after it.
+do
+	local w, mira, hunt, _, wit, id = setup()
+	assert(wit.ns.Contracts:AddGold(id, 40 * GOLD))
+	w:advance(60)
+	w.drop[hunt.name] = true
+	assert(wit.ns.Contracts:Unpledge(id))
+	w:advance(60)
+	w.drop[hunt.name] = nil
+	assert(wit.ns.Contracts:AddGold(id, 10 * GOLD))
+	w:advance(60)
+	totals(id, 15, mira, hunt, wit)
+end
+
+-- A claim from before the poster's login holds against a kill just after it.
+do
+	local w, mira, hunt, evil, _, id = setup()
+	local file = deep(mira.G.DeadmarkDB)
+	mira.online = false
+	w:advance(600)
+	assert(hunt.ns.Contracts:Claim(id))
+	w:advance(1200)
+	local back = relog(w, mira, file)
+	w:advance(15)
+	realKill(w, evil)
+	w:advance(900)
+	eq(back.ns.Ledger:View(id).state, "claimed")
+end
+
+-- A damaged file starts.
+do
+	local w, mira, _, _, _, id = setup()
+	local file = deep(mira.G.DeadmarkDB)
+	file.boards.Horde.contracts[id].records.C.from = {}
+	file.boards.Horde.contracts[id].records.C.owed = "x"
+	local back = relog(w, mira, file)
+	w:advance(60)
+	assert(back.ns.Contracts:Post("Some One", GOLD, 24, 0))
+	back.check()
 end

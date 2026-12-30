@@ -41,6 +41,10 @@ local function build()
 	window.empty = UI.Text(board, "GameFontNormalMed3", UI.CREAM, "CENTER")
 	window.empty:SetPoint("TOP", board, "CENTER", 0, -40)
 	window.empty:SetWidth(380)
+	-- What a page is for, where a short list leaves room for it.
+	window.about = UI.Text(board, "GameFontHighlight", UI.SAND, "CENTER")
+	window.about:SetPoint("BOTTOM", 0, 24)
+	window.about:SetWidth(420)
 	window.scraps = UI.Drawing(board, "ARTWORK", "Empty", 170)
 	window.scraps:SetPoint("BOTTOM", window.empty, "TOP", 0, 12)
 	window.scraps:SetVertexColor(0.8, 0.76, 0.7)
@@ -130,12 +134,16 @@ function UI:ShowPage(index)
 	self:Refresh()
 end
 
+local SHORT = 5 -- rows that leave half of the board empty
+
 function UI:Refresh()
 	if not window or not window:IsShown() then
 		return
 	end
 	-- Why a page is empty, and whether that is for want of something typed.
-	local empty, searching = self.pages[self.page]:Refresh()
+	local page = self.pages[self.page]
+	local empty, searching = page:Refresh()
+	window.about:SetText(page.about and not empty and #page.box.rows <= SHORT and page.about or "")
 	window.scraps:SetShown(empty ~= nil and not searching)
 	window.empty:SetText(empty or "")
 	local bounties, copper = 0, 0
@@ -146,7 +154,7 @@ function UI:Refresh()
 	end
 	window.sum:SetText(bounties > 0 and L["Open bounties: %d, worth %s"]:format(bounties, UI.Money(copper)) or L["No open bounties"])
 	local peers = ns.Net:PeerCount()
-	window.net:SetText(peers > 0 and L["Players heard lately: %d"]:format(peers) or L["No other player heard yet"])
+	window.net:SetText(peers > 0 and L["Deadmark players online: %d"]:format(peers) or L["No other Deadmark player seen yet"])
 	self.Detail:Refresh()
 end
 

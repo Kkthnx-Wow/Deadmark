@@ -174,7 +174,8 @@ Bus:On("FORGET", function(view)
 	count(Reputation.past, view)
 end)
 
--- Names that never had a kill or a payment go first when the list gets long.
+-- When the list gets long, names that never had a kill or a payment go first,
+-- then those with the fewest.
 function Reputation:Trim(limit)
 	local n = 0
 	for _ in pairs(self.past) do
@@ -185,5 +186,21 @@ function Reputation:Trim(limit)
 			self.past[key] = nil
 			n = n - 1
 		end
+	end
+	if n <= limit then
+		return
+	end
+	local keys, weight = {}, {}
+	for key, rep in pairs(self.past) do
+		keys[#keys + 1], weight[key] = key, rep.kills + rep.dues
+	end
+	table.sort(keys, function(a, b)
+		if weight[a] ~= weight[b] then
+			return weight[a] < weight[b]
+		end
+		return a < b
+	end)
+	for i = 1, n - limit do
+		self.past[keys[i]] = nil
 	end
 end

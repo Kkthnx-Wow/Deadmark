@@ -5,7 +5,7 @@
 local addonName, ns = ...
 local Bus, Ledger, Compat = ns.Bus, ns.Ledger, ns.Compat
 
-ns.version = "0.1.0"
+ns.version = "0.1.1"
 
 ns.settings = ns.Store.New({
 	shareSightings = true,

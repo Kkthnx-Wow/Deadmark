@@ -22,6 +22,11 @@ local shared, looked, asked = {}, {}, {}
 local recent = {} -- enemies met since login, the newest first
 
 function Faces:Load(saved)
+	for key, face in pairs(saved) do
+		if type(face) ~= "table" or type(face.at) ~= "number" or face.at > Compat.Now() + 86400 then
+			saved[key] = nil
+		end
+	end
 	faces = saved
 end
 
@@ -121,7 +126,7 @@ end
 function Faces:Share(name, pause)
 	local face = self:Of(name)
 	local key, now = Compat.Key(name), Compat.Now()
-	if not face or shared[key] and now - shared[key] < (pause or PAUSE) then
+	if not face or not Faces.MayShare(face) or shared[key] and now - shared[key] < (pause or PAUSE) then
 		return
 	end
 	shared[key] = now
@@ -148,13 +153,17 @@ function Faces:AskMissing()
 	end
 end
 
+-- What we saw ourselves is ours to share or not.
+function Faces.MayShare(face)
+	return face.rank ~= SEEN or Ledger.Same(face.name, ns.me) or ns.settings:Get("shareSightings")
+end
+
 -- Somebody asks. All who know wait a little; the first answer silences the rest.
 function Faces:Answer(names)
 	for i = 1, math.min(#names, 10) do
 		local name = Codec.Unescape(names[i])
 		local face = self:Of(name)
-		-- What we saw ourselves is ours to share or not.
-		if face and (face.rank ~= SEEN or Ledger.Same(face.name, ns.me) or ns.settings:Get("shareSightings")) then
+		if face and self.MayShare(face) then
 			Bus:After(1 + math.random() * 8, function()
 				self:Share(name, ANSWER_PAUSE)
 			end)

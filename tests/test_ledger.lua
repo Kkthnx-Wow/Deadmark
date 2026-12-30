@@ -171,6 +171,26 @@ do
 	eq(L:Accept(contract(ns, now(), { note = "|TInterface\\x:99|t", created = now() - 2 }), true, now()), "refused", "texture in note")
 end
 
+-- The most one player can promise, and for how long.
+do
+	local _, _, ns, L, now = board()
+	eq(L:Accept(contract(ns, now(), { reward = 50 * GOLD + 1 }), true, now()), "refused")
+	eq(L:Accept(contract(ns, now(), { expires = now() + 3 * DAY + 1 }), true, now()), "refused")
+	eq(L:Accept(contract(ns, now(), { reward = 50 * GOLD, expires = now() + 3 * DAY }), true, now()), "new")
+end
+
+-- A bounty nobody went for is passed on for a day after its end, not longer.
+do
+	local w, _, ns, L, now = board()
+	local c = contract(ns, now())
+	L:Accept(c, true, now())
+	w:advance(2 * DAY + HOUR)
+	eq(L:View(c.id).state, "expired")
+	eq(L:IsShared(c.id, now()), true)
+	w:advance(DAY)
+	eq(L:IsShared(c.id, now()), false)
+end
+
 -- One player cannot flood the board, and can be ignored.
 do
 	local _, _, ns, L, now = board()
@@ -178,7 +198,7 @@ do
 	for i = 1, 40 do
 		if L:Accept(contract(ns, now(), { created = now() - i, target = "Tar Get" .. string.char(96 + i % 26 + 1) }), true, now()) == "new" then took = took + 1 end
 	end
-	eq(took, 15)
+	eq(took, L.MAX_ACTIVE)
 	L:SetIgnored("Bram Oakfist", true)
 	eq(next(L.contracts), nil)
 	eq(L:Accept(contract(ns, now()), true, now()), "refused")

@@ -285,6 +285,11 @@ local function ask(name, id, wait)
 	end)
 end
 
+-- A bounty somebody linked in chat. Only after a click of the player.
+function Net:Fetch(name, id)
+	ask(name, id, 10)
+end
+
 -- Everybody who hears something about an author would ask them in the same
 -- second. So all that comes up in a while goes into one question.
 local doubts = {} -- author = records we only know from others
@@ -568,7 +573,7 @@ local function serveFaces(sender, list)
 		for _, name in ipairs({ rec.author, rec.target }) do
 			local face = ns.Faces:Of(name)
 			local key = Compat.Key(name)
-			if face and not done[key] and not Ledger.Same(name, sender) then
+			if face and not done[key] and not Ledger.Same(name, sender) and ns.Faces.MayShare(face) then
 				done[key] = true
 				local message = VERSION .. "F;1;" .. ns.Faces.Pack(face)
 				if #message <= 255 and within(heard[Compat.Key(sender)], "served", SERVE_LIMIT) then

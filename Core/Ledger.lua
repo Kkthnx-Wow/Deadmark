@@ -30,10 +30,11 @@ Ledger.CLAIM_TIME = 2 * HOUR
 Ledger.GRACE = 48 * HOUR
 Ledger.MAX_REPORT_DELAY = 10 * MINUTE
 Ledger.MAX_CLAIM = 24 * HOUR -- renewals included
-Ledger.MAX_LIFE = 7 * DAY
+Ledger.MAX_LIFE = 3 * DAY
 Ledger.MAX_HUNTS = 3
 Ledger.SAID, Ledger.RECORDED, Ledger.WITNESSED = 1, 2, 3 -- how sure a kill is
-Ledger.MAX_REWARD = 1000000 * 10000 -- one million gold, in copper
+Ledger.MAX_REWARD = 50 * 10000 -- of one player in one contract, in copper: about an hour of farming at 60
+Ledger.MAX_ACTIVE = 5 -- open contracts of one player
 Ledger.NOTE_BYTES = 60
 Ledger.COND_SOLO, Ledger.COND_WORLD = 1, 2
 
@@ -41,7 +42,8 @@ local CLOCK_DRIFT = 5 * MINUTE
 local SLOW_CLOCK = 2 * MINUTE -- how much too early a kill may be dated
 local TOO_OLD = 45 * DAY
 local KEEP = TOO_OLD + DAY -- after that nobody can bring a contract back
-local MAX_CONTRACTS, MAX_UNFINISHED, MAX_HEARSAY, MAX_ACTIVE_PER_AUTHOR, MAX_PER_AUTHOR = 2000, 600, 400, 15, 60
+local MAX_KILL_AGE = 7 * DAY -- a kill we hear of later than this does not count
+local MAX_CONTRACTS, MAX_UNFINISHED, MAX_HEARSAY, MAX_PER_AUTHOR = 2000, 600, 400, 60
 local MAX_LOST, MAX_LOST_FROM_ONE, MAX_LOST_IN_ONE = 50, 20, 8
 local MAX_FROM_ONE = 150 -- contracts by hearsay that one player brought
 local CLAIM_DELAY = 5 -- seconds a claim may be under way
@@ -51,7 +53,7 @@ local MAX_PER_TYPE = { C = 1, P = 20, L = 20, K = 10, W = 20, S = 40, R = 40, D 
 
 Ledger.contracts = {} -- id = { records = { [key] = record } }
 Ledger.ignored = {} -- names, as Compat.Key writes them, whose records we refuse
-Ledger.lost = {} -- id = own records others still have, or the time of a "no"
+Ledger.lost = {} -- id = own records others still have, no = the player turned them down
 Ledger.version = 0
 
 -- Drops what is damaged, so that one bad entry never stops the addon.
@@ -65,7 +67,13 @@ function Ledger:Load(saved)
 			for key, rec in pairs(records) do
 				if not Codec.Fits(rec) or rec.id ~= id or key ~= Ledger.RecordKey(rec) then
 					records[key] = nil
-				elseif rec.t == "L" or rec.t == "K" then
+				else
+					rec.from = type(rec.from) == "string" and rec.from or nil
+					rec.held = type(rec.held) == "number" and rec.held or nil
+					rec.owed = type(rec.owed) == "number" and rec.owed or nil
+					rec.tardy = type(rec.tardy) == "number" and rec.tardy or nil
+				end
+				if records[key] and (rec.t == "L" or rec.t == "K") then
 					rec.rank = type(rec.rank) == "number" and rec.rank or rec.at or rec.since
 					rec.seen = type(rec.seen) == "number" and rec.seen or rec.ts
 					rec.first = type(rec.first) == "number" and rec.first or nil
@@ -88,7 +96,7 @@ function Ledger:LoadLists(lost, ignored)
 				end
 			end
 		end
-		if type(list) ~= "number" and (type(list) ~= "table" or not next(list)) then
+		if type(list) ~= "table" or not next(list) then
 			lost[id] = nil
 		end
 	end
@@ -186,7 +194,8 @@ local function keepsPromises(old, new)
 			and old.created == new.created
 			and old.expires == new.expires
 			and old.cond == new.cond
-			and new.reward >= old.reward
+			-- After a crash the poster may not know the last raise. It stays owed.
+			and (new.reward >= old.reward or new.off == 1)
 			and new.off >= old.off
 			and (old.ghash == "" or old.ghash == new.ghash)
 	elseif new.t == "S" or new.t == "R" or new.t == "P" then
@@ -237,7 +246,7 @@ function Ledger:ClearRoom(author, now, direct, sender)
 			brought[teller] = (brought[teller] or 0) + 1
 		end
 	end
-	if active >= MAX_ACTIVE_PER_AUTHOR then
+	if active >= Ledger.MAX_ACTIVE then
 		return false
 	elseif me == Compat.Key(ns.me) then
 		return true
@@ -370,7 +379,7 @@ local function rankOf(entry, rec, old, now)
 			alone = false
 			if other.t ~= rec.t then
 				-- A claim we first hear of after somebody's kill does not cover it.
-				if rec.t == "L" and other.at >= rec.since and other.seen < now and other.seen - other.at <= Ledger.MAX_REPORT_DELAY then
+				if rec.t == "L" and other.at >= rec.since and other.seen < now and not other.early and other.seen - other.at <= Ledger.MAX_REPORT_DELAY then
 					rank = now
 				end
 			elseif rec.t == "K" and other.at >= rec.at then
@@ -432,8 +441,9 @@ function Ledger:Accept(rec, direct, now, sender)
 					return "same"
 				end
 			end
-			-- A pledge taken back may come again smaller, but not once it is owed.
-			local anew = rec.t == "P" and old.off == 1 and rec.ts >= old.ts and not next(self:View(rec.id, now).kills)
+			-- A pledge may get smaller until it is owed: we may have missed that it
+			-- was taken back in between.
+			local anew = rec.t == "P" and rec.ts >= old.ts and not next(self:View(rec.id, now).kills)
 			if not anew and not keepsPromises(old, rec) then
 				return "refused"
 			end
@@ -445,6 +455,10 @@ function Ledger:Accept(rec, direct, now, sender)
 		return "refused"
 	end
 
+	if rec.t == "C" and old and old.direct then
+		local owed = math.max(old.owed or 0, old.reward)
+		rec.owed = owed > rec.reward and owed or nil
+	end
 	rec.direct = direct or nil
 	rec.from = not direct and sender or nil
 	if rec.t == "L" or rec.t == "K" then
@@ -453,6 +467,10 @@ function Ledger:Accept(rec, direct, now, sender)
 		-- Until when it was really held, whatever a release says.
 		rec.held = rec.t == "L" and old and old.direct and math.max(math.min(old.ends, now), old.held or 0) or nil
 		rec.first = rec.t == "L" and heldSince(old, rec.since) or nil
+		if rec.t == "K" then
+			-- Right after login older pledges may still be on their way.
+			rec.early = old and old.at == rec.at and old.early or not (old and old.at == rec.at) and not ns.Net:HasCaughtUp() or nil
+		end
 	elseif entry and rec.off == 1 and (rec.t == "C" or rec.t == "P") then
 		-- A way out that shows up after the kill, with an older date on it. One
 		-- that we had heard of before is not late.
@@ -464,7 +482,20 @@ function Ledger:Accept(rec, direct, now, sender)
 	end
 	if entry and rec.t == "P" then
 		-- A pledge on a deal that is done would open it again.
-		rec.void = old and old.void or not old and self:View(rec.id, now).state == "paid" or nil
+		-- First heard of after a kill that was reported while we listened: whatever
+		-- its date says, the hunter did not kill for it.
+		-- One that was taken back before comes in like a new one.
+		local view, owed = self:View(rec.id, now), false
+		for _, payer in ipairs(view.payers) do
+			owed = owed or same(payer.name, rec.author)
+		end
+		if old and (old.off == 0 or rec.off == 1 or owed) then
+			rec.void, rec.tardy = old.void, old.tardy
+		else
+			local kill = view.kill
+			rec.void = view.state == "paid" or nil
+			rec.tardy = kill and not kill.stale and not (kill.rec.early and rec.ts <= kill.rec.at) and kill.rec.at or nil
+		end
 	end
 	if not entry then
 		entry = { records = {} }
@@ -553,8 +584,8 @@ local function build(entry, now)
 		contract = contract,
 		target = contract.target,
 		poster = contract.author,
-		payers = { { name = contract.author, owes = contract.reward } },
-		total = contract.reward,
+		payers = { { name = contract.author, owes = contract.owed or contract.reward } },
+		total = contract.owed or contract.reward,
 		kills = {},
 		disputes = {},
 		hearsay = not contract.direct,
@@ -582,9 +613,13 @@ local function build(entry, now)
 		elseif author == poster or same(rec.author, contract.target) then
 			-- Has no part of these kinds in the contract.
 		elseif rec.t == "K" then
-			local paid = direct("S;" .. poster .. ";" .. author) ~= nil
+			local sent, no = direct("S;" .. poster .. ";" .. author), direct("D;" .. poster .. ";" .. author)
+			-- Gold sent settles the question, unless it came back and the poster
+			-- doubts the kill after that.
+			local paid = sent ~= nil and (direct("R;" .. author .. ";" .. poster) ~= nil
+				or not (no and no.off ~= 1 and no.ts > sent.ts and (no.off == 2 or no.at == rec.at)))
 			local age = rec.seen - rec.at
-			if rec.at >= contract.created - SLOW_CLOCK and rec.at <= contract.expires + MINUTE and Ledger.Meets(contract.cond, rec.flags) and (paid or age <= Ledger.MAX_LIFE) then
+			if rec.at >= contract.created - SLOW_CLOCK and rec.at <= contract.expires + MINUTE and Ledger.Meets(contract.cond, rec.flags) and (paid or age <= MAX_KILL_AGE) then
 				local doubt = direct("D;" .. poster .. ";" .. author)
 				-- One doubt turns down one kill, off = 2 all of this hunter.
 				local all = doubt ~= nil and doubt.off == 2
@@ -695,6 +730,19 @@ local function build(entry, now)
 		view.kill = nil
 	elseif view.kill and cancelled and (contract.late or view.kill.rec.at <= contract.ts) then
 		cancelled = false
+	end
+
+	-- Who pledged after the kill owes nothing, and has no say in it. Only a first
+	-- pledge can be judged by its date: a raised one was there before.
+	if view.kill then
+		for i = #view.payers, 1, -1 do
+			local payer = view.payers[i]
+			local pledge = pledges[Compat.Key(payer.name)]
+			if pledge and (pledge.tardy and pledge.tardy >= view.kill.rec.at or pledge.rev == 1 and pledge.ts > view.kill.rec.at) then
+				table.remove(view.payers, i)
+				view.total = view.total - payer.owes
+			end
+		end
 	end
 
 	local hunterKey
@@ -858,34 +906,45 @@ function Ledger:Found(rec, now, sender)
 		return
 	end
 	local list = self.lost[rec.id]
-	if type(list) == "number" then
-		return -- the player said no
-	elseif not list then
+	local known = list and list[key]
+	if known and (known.rev >= rec.rev or known.no and sameContent(rec, known)) then
+		rec.no = known.no
+		if known.rev < rec.rev then
+			list[key] = rec
+		end
+		return -- the player said no to this one
+	end
+	if not self:Lost(rec.id) then
 		if rec.t ~= "C" and not entry then
 			return
 		end
 		local n, from = 0, Compat.Key(sender or "")
-		for _, other in pairs(self.lost) do
-			n = n + (type(other) == "table" and 1 or 0)
+		for id in pairs(self.lost) do
+			n = n + (self:Lost(id) and 1 or 0)
 		end
 		if n >= MAX_LOST or (foundFrom[from] or 0) >= MAX_LOST_FROM_ONE then
 			return
 		end
 		foundFrom[from] = (foundFrom[from] or 0) + 1
-		list = {}
+		list = self.lost[rec.id] or {}
 		self.lost[rec.id] = list
 	end
-	local n = 0
-	for _ in pairs(list) do
-		n = n + 1
+	local n, refused = 0, nil
+	for other, r in pairs(list) do
+		n, refused = n + 1, r.no and other or refused
 	end
-	if list[key] and list[key].rev < rec.rev or not list[key] and n < MAX_LOST_IN_ONE then
+	if not known and n >= MAX_LOST_IN_ONE and refused then
+		list[refused] = nil
+		n = n - 1
+	end
+	if known or n < MAX_LOST_IN_ONE then
 		list[key] = rec
 		Bus:EmitSoon("BOARD_CHANGED")
 	end
 end
 
--- What there is to restore in a contract, or nil.
+-- What there is to restore in a contract, or nil. What the player turned down
+-- stays in the list, so that the next record of ours gets a higher number.
 function Ledger:Lost(id)
 	local list = self.lost[id]
 	if type(list) ~= "table" then
@@ -897,19 +956,31 @@ function Ledger:Lost(id)
 			list[key] = nil
 		end
 	end
-	return next(list) and list or nil
+	local out
+	for key, rec in pairs(list) do
+		if not rec.no then
+			out = out or {}
+			out[key] = rec
+		end
+	end
+	return out
 end
 
 function Ledger:Restore(id, now)
 	local list = self:Lost(id) or {}
 	local first = list.C
-	self.lost[id] = nil
+	for key in pairs(list) do
+		self.lost[id][key] = nil
+	end
 	local function take(rec)
 		rec.rev = rec.rev + 1
 		if self:Accept(rec, true, now) == "new" then
 			if rec.t == "K" then
 				-- We did not hear of our own kill late, we lost it.
 				rec.seen, rec.rank = rec.ts, rec.at
+				self:Touch(rec.id)
+			elseif rec.t == "P" then
+				rec.void, rec.tardy = nil, nil
 				self:Touch(rec.id)
 			end
 			Bus:Emit("PUBLISH", rec)
@@ -925,8 +996,10 @@ function Ledger:Restore(id, now)
 	end
 end
 
-function Ledger:Discard(id, now)
-	self.lost[id] = now
+function Ledger:Discard(id)
+	for _, rec in pairs(self:Lost(id) or {}) do
+		rec.no = true
+	end
 	Bus:EmitSoon("BOARD_CHANGED")
 end
 
@@ -977,7 +1050,12 @@ end
 function Ledger:IsShared(id, now)
 	local contract = self.contracts[id].records.C
 	local view = self:View(id, now)
-	return not view.closed or contract.expires + 14 * DAY > now
+	if contract.reward > Ledger.MAX_REWARD or contract.expires - contract.created > Ledger.MAX_LIFE then
+		return false -- from an older version, others would refuse it
+	end
+	-- Most bounties end without a kill. Passing those on for long would fill the
+	-- line, and new boards with it. Who paid is worth more.
+	return not view.closed or contract.expires + (view.state == "paid" and 7 or 1) * DAY > now
 end
 
 -- Who is wanted right now. names: open bounties; hunts: also those with a kill

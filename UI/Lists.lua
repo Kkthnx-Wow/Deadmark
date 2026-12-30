@@ -26,11 +26,32 @@ end
 local POSTER_W, POSTER_H = 178, 258
 
 local function selectOnClick(self)
-	if self.id then
+	if ns.Links.Insert(self.id) then
+		return
+	elseif self.id then
 		UI:Select(self.id)
 	else
 		UI.Detail:ShowPost()
 	end
+end
+
+-- The full name, as a long one is cut on the poster, and the terms.
+function UI.BountyTip(owner, view, anchor)
+	local lines = { UI.Look(Faces:Show(view.target)), L["Reward: %s, posted by %s"]:format(UI.Money(view.total), view.poster) }
+	lines[#lines + 1] = view.active and L["Ends in %s"]:format(UI.Duration(view.contract.expires - Compat.Now())) or (UI.State(view))
+	if view.contract.note ~= "" then
+		lines[#lines + 1] = '"' .. view.contract.note .. '"'
+	end
+	local seen = ns.Sightings:Of(view.target)
+	if seen then
+		lines[#lines + 1] = L["Seen in %s, %s"]:format(UI.Place(seen.map, seen.x, seen.y) or L["unknown place"], UI.Ago(seen.at))
+	end
+	if anchor then
+		lines[#lines + 1] = L["Click to open it on the board."]
+	elseif not view.hearsay then
+		lines[#lines + 1] = L["Shift-click while typing to link it in chat."]
+	end
+	UI.Tip(owner, view.target, table.concat(lines, "\n"), anchor)
 end
 
 local function buildPoster(poster)
@@ -91,19 +112,10 @@ local function buildPoster(poster)
 	poster.blank:SetWidth(POSTER_W - 40)
 	poster.blank:SetText(L["Post a bounty"])
 	poster:SetScript("OnClick", selectOnClick)
-	-- The full name, as a long one is cut on the poster, and the terms.
 	poster:SetScript("OnEnter", function(self)
 		local view = self.id and Ledger:View(self.id)
 		if view then
-			local lines = { UI.Look(Faces:Show(view.target)), L["Reward: %s, posted by %s"]:format(UI.Money(view.total), view.poster), L["Ends in %s"]:format(UI.Duration(view.contract.expires - Compat.Now())) }
-			if view.contract.note ~= "" then
-				lines[#lines + 1] = '"' .. view.contract.note .. '"'
-			end
-			local seen = ns.Sightings:Of(view.target)
-			if seen then
-				lines[#lines + 1] = L["Seen in %s, %s"]:format(UI.Place(seen.map, seen.x, seen.y) or L["unknown place"], UI.Ago(seen.at))
-			end
-			UI.Tip(self, view.target, table.concat(lines, "\n"))
+			UI.BountyTip(self, view)
 		end
 	end)
 	poster:SetScript("OnLeave", UI.HideTip)
@@ -312,7 +324,9 @@ local function buildRow(row)
 	row.info:SetPoint("BOTTOMLEFT", 64, 13)
 	row.info:SetPoint("RIGHT", row.rightSmall, "LEFT", -8, 0)
 	row:SetScript("OnClick", function(self)
-		if self.id then
+		if ns.Links.Insert(self.id) then
+			return
+		elseif self.id then
 			UI:Select(self.id)
 		else
 			if self.grudge then
@@ -353,8 +367,8 @@ local function drawRow(row, data)
 	row.name:SetText(data.name)
 	UI.Color(row.name, UI.NameColor(face))
 	setRight(row.right, data.right, 150)
-	row.info:SetText(data.info)
 	setRight(row.rightSmall, data.small, 210)
+	row.info:SetText(data.info)
 	UI.Color(row.rightSmall, TONE[data.tone or "none"])
 	local chosen = data.id and UI.Detail.id == data.id or data.player and UI.Detail.player == data.player or data.grudge and UI.Detail.grudge == data.grudge
 	row.chosen:SetShown(chosen and true or false)
@@ -463,7 +477,7 @@ function Mine:Refresh()
 end
 
 -- Who killed the player.
-local Grudge = { title = L["Grudges"], Build = buildList, isGrudges = true }
+local Grudge = { title = L["Grudges"], about = L["Only you see this list. Click a name to post a bounty."], Build = buildList, isGrudges = true }
 UI.pages[3] = Grudge
 function Grudge:Refresh()
 	local rows = {}
@@ -473,14 +487,14 @@ function Grudge:Refresh()
 		rows[i] = {
 			grudge = grudge.name, name = grudge.name, face = face, right = L["Killed you: %d"]:format(grudge.times),
 			info = ("%s, %s"):format(UI.Look(face), Compat.MapName(grudge.map) or L["unknown place"]),
-			small = grudge.evened and L["You: %d. They: %d."]:format(grudge.evened, grudge.times) or ids and L["Wanted"] or UI.Ago(grudge.at),
+			small = grudge.evened and L["You killed them: %d"]:format(grudge.evened) or ids and L["Wanted"] or UI.Ago(grudge.at),
 			tone = grudge.evened and grudge.evened >= grudge.times and "good" or ids and "bad" or "none",
 		}
 	end
 	return show(self, rows, L["Nobody has killed you yet. Enemy players who do are listed here, one click from a bounty."])
 end
 
-local History = { title = L["History"], Build = buildList, sort = "new", sorts = { { "new", L["Newest"] }, { "reward", L["Top reward"] } } }
+local History = { title = L["History"], about = L["Bounties that are over: paid, cancelled or run out."], Build = buildList, sort = "new", sorts = { { "new", L["Newest"] }, { "reward", L["Top reward"] } } }
 UI.pages[4] = History
 function History:Refresh()
 	-- By far the longest list, and what it says changes with the board or the

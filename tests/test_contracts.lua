@@ -31,7 +31,7 @@ eq(C:AddGold(id, GOLD), nil)
 -- Claims: renew, hold for a day at most, give up.
 w:advance(5)
 local now = math.floor(w.now)
-local foreign = { t = "C", author = "Bram Oakfist", rev = 1, ts = now, created = now, target = "Vex Nightfall", reward = GOLD, expires = now + 5 * 86400, cond = 0, off = 0, ghash = "", note = "" }
+local foreign = { t = "C", author = "Bram Oakfist", rev = 1, ts = now, created = now, target = "Vex Nightfall", reward = GOLD, expires = now + 3 * 86400, cond = 0, off = 0, ghash = "", note = "" }
 foreign.id = L.MakeId(foreign.author, now)
 L:Accept(foreign, true, now)
 eq(C:Claim(foreign.id), true)

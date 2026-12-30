@@ -115,7 +115,7 @@ end
 
 local own = {
 	myKill = function(view)
-		return L["Kill recorded"], L["You are owed %s for %s.\nKill code: %s"]:format(UI.Money(view.total), view.target, ns.Payment.Code(view))
+		return L["Kill recorded"], L["Kill code: %s\nYou are owed %s for %s."]:format(ns.Payment.Code(view), UI.Money(view.total), view.target)
 	end,
 	misses = function(view)
 		return L["Kill does not count"], L["You missed a condition on %s."]:format(view.target)

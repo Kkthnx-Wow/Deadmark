@@ -85,14 +85,14 @@ function M.install(c, G)
 	function methods:IsMouseOver() return false end
 	function methods:GetCanvas() return self.canvas end
 	function methods:GetMapID() return c.mapShown end
-	function methods:GetCanvasScale() return 2 end
+	function methods:GetCanvasScale() return 5 end
 	function methods:OnMapChanged() end
 	function methods:OnCanvasScaleChanged() end
 	function methods:GetLeft() return 100 end
 	function methods:GetTop() return 500 end
 	function methods:GetUnboundedStringWidth() return #(self.text or "") * 6 end
 	function methods:GetTextWidth() return #(self.text or "") * 6 end
-	function methods:GetScale() return 1 end
+	function methods:GetScale() return self.isCanvas and 2 or 1 end
 	function methods:GetPushedTexture() return self:CreateTexture() end
 	function methods:SetAtlas(a) assert(type(a) == "string") self.atlas, self.file = a, nil end
 	function methods:CreateTexture(_, layer, _, sub) local o = object("Texture", nil, self) o.layer, o.sub = layer or "ARTWORK", sub return o end
@@ -183,6 +183,7 @@ function M.install(c, G)
 	G.WorldMapFrame = object("Frame", "WorldMapFrame", G.UIParent)
 	G.WorldMapFrame.shown = false
 	G.WorldMapFrame.canvas = object("Frame", nil, G.WorldMapFrame)
+	G.WorldMapFrame.canvas.isCanvas = true
 	G.WorldMapFrame.canvas.w, G.WorldMapFrame.canvas.h = 1000, 600
 	G.SlashCmdList = {}
 	G.StaticPopupDialogs = {}

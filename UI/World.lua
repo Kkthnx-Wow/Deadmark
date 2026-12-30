@@ -142,7 +142,8 @@ local function drawPins()
 	end
 	local canvas, shown, count = WorldMapFrame:GetCanvas(), WorldMapFrame:GetMapID(), 0
 	-- The canvas grows and shrinks with the zoom; the pins keep their size.
-	local zoom = WorldMapFrame:GetCanvasScale()
+	-- Not GetCanvasScale: right after a change of map that is where it is going.
+	local zoom = canvas:GetScale()
 	local scale = zoom and zoom > 0 and 1 / zoom or 1
 	if shown and ns.settings:Get("mapPins") then
 		for _, ids in pairs(Ledger:Wanted().names) do
@@ -181,9 +182,7 @@ end
 Bus:On("READY", function()
 	-- Bounties and sightings also run out while nothing happens.
 	Bus:Every(20, function()
-		if next(marks) then
-			drawAllMarks()
-		end
+		drawAllMarks()
 		drawPins()
 	end)
 	Bus:OnEvent("NAME_PLATE_UNIT_ADDED", drawMark)

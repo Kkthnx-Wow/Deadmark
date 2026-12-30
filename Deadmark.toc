@@ -3,7 +3,7 @@
 ## Notes: A bounty board for world PvP. Post gold on an enemy, claim the hunt, prove the kill.
 ## Author: Josh "Kkthnx" Russell
 ## X-License: All Rights Reserved
-## Version: 0.1.0
+## Version: 0.1.1
 ## Category: Kkthnx's AddOns
 ## Category-enUS: Kkthnx's AddOns
 ## IconTexture: Interface\AddOns\Deadmark\Art\Icon
@@ -35,3 +35,4 @@ UI/Toast.xml
 UI/News.lua
 UI/World.lua
 UI/Extras.lua
+UI/Links.lua

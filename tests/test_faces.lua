@@ -206,3 +206,29 @@ for _, before in ipairs({ true, false }) do
 	w:advance(400)
 	eq(b.ns.Faces:Of(TARGET) and b.ns.Faces:Of(TARGET).class, 5)
 end
+
+-- Who does not share what they saw does not send it to newcomers either.
+do
+	local w, a, b = setup({ "Mira Stormhold", "Hunt Er" })
+	a.ns.Contracts:Post(TARGET, GOLD, 48, 0)
+	w:advance(5)
+	b.ns.settings:Set("shareSightings", false)
+	see(b, ELF)
+	a.online = false
+	local late = w:client("La Te")
+	late.load(nil)
+	w:advance(600)
+	assert(next(late.ns.Ledger.contracts), "the bounty itself came")
+	eq(late.ns.Faces:Of(TARGET), nil)
+end
+
+-- Nor to everybody by posting a bounty.
+do
+	local w, a, b = setup({ "Mira Stormhold", "Hunt Er" })
+	a.ns.settings:Set("shareSightings", false)
+	see(a, ELF)
+	a.ns.Contracts:Post(TARGET, GOLD, 48, 0)
+	w:advance(60)
+	assert(next(b.ns.Ledger.contracts))
+	eq(b.ns.Faces:Of(TARGET), nil)
+end

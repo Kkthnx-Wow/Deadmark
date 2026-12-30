@@ -55,7 +55,7 @@ do
 	local a, b = w:client("Mira Stormhold"), w:client("Hunt Er")
 	a.load(nil) b.load(nil)
 	w:advance(60)
-	for i = 1, 12 do
+	for i = 1, 5 do
 		assert(a.ns.Contracts:Post("Tar Get" .. string.char(96 + i), i * GOLD, 48, 0))
 		w:advance(3)
 	end
@@ -67,7 +67,7 @@ do
 	local late = w:client("La Te")
 	late.load(nil)
 	w:advance(300)
-	eq(count(late.ns.Ledger.contracts), 12)
+	eq(count(late.ns.Ledger.contracts), 5)
 	eq(late.ns.Ledger:View(id).state, "killed")
 	-- Once alike, the boards go quiet.
 	local before = w.sent
@@ -108,9 +108,9 @@ do
 	local a = w:client("Mira Stormhold")
 	a.load({ boards = { Horde = { bridges = { ["Off Line"] = 1800000000 } } } })
 	w:advance(60)
-	eq(a.filter(nil, nil, "No player named 'Off Line' is currently playing."), true)
-	eq(a.filter(nil, nil, "No player named 'Some Body' is currently playing."), false)
-	eq(a.filter(nil, nil, "You are now away."), false)
+	eq(a.filters.CHAT_MSG_SYSTEM(nil, nil, "No player named 'Off Line' is currently playing."), true)
+	eq(a.filters.CHAT_MSG_SYSTEM(nil, nil, "No player named 'Some Body' is currently playing."), false)
+	eq(a.filters.CHAT_MSG_SYSTEM(nil, nil, "You are now away."), false)
 	eq(#a.prints, 1, "silent but for the line after an install")
 end
 

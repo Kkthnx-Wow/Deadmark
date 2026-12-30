@@ -53,7 +53,7 @@ A contract's terms cannot change after posting. The reward can only go up. Reput
 - Only a witness who saw the hunter do it makes a kill "Witnessed". Who only saw the target die is counted apart.
 - What somebody passed on earlier gives its author no older place once they confirm it.
 - With more than one hunter in the running only the poster's payment closes the contract, and who pledged pays nothing before the poster has picked.
-- A pledge on a paid contract does not count. Right after login a cancel has to wait until the board has caught up.
+- A pledge made after the kill, or on a paid contract, does not count, and gives no right to complain. A board that heard the kill in time goes by what reached it first, not by the date on the pledge. Right after login a cancel has to wait until the board has caught up.
 - Known limits, because there is no server to ask: made-up hearsay can hide the true contract from a newcomer until its author is online; an author who sends two different first texts leaves two boards apart; three players can fill the list of lost records; somebody can cancel in the half minute before a kill is known, and only a witnessed kill then counts against them.
 - Limits: 60 contracts by one author, 3 records of one type in a contract by somebody with no part in it, 8 lost records in one contract. A full board drops the oldest closed contracts of whoever has most.
 - Gold in a trade is booked only when no item changed hands; else the player is asked.
@@ -90,7 +90,8 @@ A face is class, race, sex, level and guild of a player. It is only shown, and n
 
 - **Grudges**: who killed the player outdoors, from `PARTY_KILL` or else the death recap. Kept on this computer, at most 50, never sent. What the game hides is not guessed. A kill by a pet counts for its owner, both ways. The player's own kill of somebody on the list counts as revenge (`evened`), outdoors only.
 - **Kill screenshot**: when the game records the player's own bounty kill, one picture 0.7 seconds later, with the toast on it. It stays on this computer. It helps a poster who asks, but is no proof for the addon: a picture can be faked.
-- **Share in chat**: writes one line into the chat box, at most 255 bytes, without coins or links. The player sends it, or not.
+- **Share in chat**: writes one line into the chat box, at most 255 bytes, without coins. The player sends it, or not. `[Deadmark: Name #id]` in it becomes a link for everybody with the addon. The name on it comes from the reader's own board, and a click on a bounty they do not have asks the player who wrote the line.
+- **Limits**: 50 gold for each player in one bounty (about an hour of farming at 60), 12 hours to 3 days, 5 open bounties for each player. In the simulation a new board with 100 shared bounties is full after 2 minutes, with 300 after 17, with 600 not after an hour. So a bounty without a kill is passed on for one day after it ends, a paid one for seven.
 - **Marks and pins**: own frames, anchored to nameplates and to the canvas of the world map. The game's own pins are not used, because part of their setup is protected in combat.
 - **Sightings**: a report from somebody else spares ours only when it names the same place, so a false one cannot silence a true one.
 

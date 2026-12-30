@@ -514,8 +514,8 @@ function UI.Fit(text, color)
 	UI.Color(text, color)
 end
 
-function UI.Tip(owner, title, body)
-	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+function UI.Tip(owner, title, body, anchor)
+	GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
 	GameTooltip:SetText(title, 1, 1, 1)
 	if body then
 		GameTooltip:AddLine(body, nil, nil, nil, true)

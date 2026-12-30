@@ -6,13 +6,15 @@ Deadmark is a bounty board for world PvP on WoW Forever. Put a price on an enemy
 
 Open it with `/deadmark`, the minimap button, or a key you set in the game's key bindings.
 
-This is 0.1.0, a first test version. It has been played with two clients so far, so expect rough edges and please report them. The bounties in these pictures are samples.
+This is 0.1.1, a test version. It has been played with two clients so far, so expect rough edges and please report them. The bounties in these pictures are samples.
 
 ## Posting a bounty
 
-Target an enemy and type `/deadmark post`, or click "Post a bounty" and pick somebody you met since you logged in. Set the reward, how long it runs (1 to 7 days) and, if you like, a note. You can ask for a kill in the open world only, or for a hunter who works alone.
+Target an enemy and type `/deadmark post`, or click "Post a bounty" and pick somebody you met since you logged in. Set the reward (up to 50 gold), how long it runs (12 hours to 3 days) and, if you like, a note. You can ask for a kill in the open world only, or for a hunter who works alone.
 
-The gold stays in your bags. A bounty is a promise to pay within two days of the kill, and everybody sees whether you kept it. Other players can pledge gold on top of yours, and each of them pays their own part.
+The gold stays in your bags. A bounty is a promise to pay within two days of the kill, and everybody sees whether you kept it. Other players can pledge up to 50 gold each on top of yours, and each of them pays their own part.
+
+"Share in chat" writes the bounty into your chat box. Players with Deadmark see a link there: they can hover it for the terms, or click it and the board opens on that bounty. Everybody else reads a normal line. Shift-click a poster while you type to link it, the way you link an item.
 
 ## Hunting
 

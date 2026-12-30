@@ -60,6 +60,10 @@ function Contracts:Involved(view)
 	return role.payer ~= nil or role.hunter
 end
 
+local function tooMuch()
+	return L["One player can put up to %d gold on a bounty."]:format(Ledger.MAX_REWARD / 10000)
+end
+
 function Contracts:Post(target, copper, hours, cond, note, ghash)
 	local now = Compat.Now()
 	target = Compat.CleanName(target or "")
@@ -73,7 +77,7 @@ function Contracts:Post(target, copper, hours, cond, note, ghash)
 		return nil, L["Enter a reward."]
 	end
 	if copper > Ledger.MAX_REWARD then
-		return nil, L["That reward is too high."]
+		return nil, tooMuch()
 	end
 	for _, view in ipairs(Ledger:Views(now)) do
 		if view.active and isMe(view.poster) and Ledger.Same(view.target, target) then
@@ -81,7 +85,7 @@ function Contracts:Post(target, copper, hours, cond, note, ghash)
 		end
 	end
 	if not Ledger:ClearRoom(ns.me, now) then
-		return nil, L["You have too many open bounties."]
+		return nil, L["You can have %d open bounties at once."]:format(Ledger.MAX_ACTIVE)
 	end
 	note = strtrim(((note or ""):gsub("[|%c]", " ")))
 	local fields = {
@@ -143,7 +147,7 @@ function Contracts:AddGold(id, copper)
 	end
 	local owes = (role.payer and role.payer.owes or 0) + copper
 	if owes > Ledger.MAX_REWARD then
-		return nil, L["That reward is too high."]
+		return nil, tooMuch()
 	end
 	if role.poster then
 		local fields = contractFields(view.contract)

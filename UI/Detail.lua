@@ -91,6 +91,9 @@ local function drawSteps(page, done)
 			local bar = i == done and not past and UI.GOLD or color
 			step.bar:SetColorTexture(bar[1], bar[2], bar[3], i > done and 0.3 or 0.9)
 			step.text:SetText((past and "|A:common-icon-checkmark:10:10|a " or "") .. step.name)
+			if UI.IsCut(step.text) then
+				step.text:SetText(step.name)
+			end
 			UI.Color(step.text, color)
 		end
 	end
@@ -354,10 +357,10 @@ function Detail.Pin(name)
 	return true
 end
 
--- One chat line for players without the addon.
+-- One chat line. Players with the addon see a link in it, others the name.
 function Detail.ShareText(view)
 	local face, seen = Faces:Show(view.target), ns.Sightings:Of(view.target)
-	local text = L["WANTED: %s%s. Reward %s, posted by %s."]:format(view.target, face and ", " .. UI.Look(face) or "", UI.PlainMoney(view.total), view.poster)
+	local text = L["WANTED: %s%s. Reward %s, posted by %s."]:format(ns.Links.Tag(view), face and ", " .. UI.Look(face) or "", UI.PlainMoney(view.total), view.poster)
 	if seen then
 		local more = text .. " " .. L["Seen in %s, %s."]:format(UI.Place(seen.map, seen.x, seen.y) or L["unknown place"], UI.Ago(seen.at))
 		-- The chat takes 255 bytes.
@@ -639,7 +642,13 @@ function Detail:Refresh()
 		local facts = {}
 		local names = { C = L["Your bounty"], P = L["Your pledge"], L = L["Your claim"], K = L["Your kill"], W = L["You as a witness"], S = L["Your payment"], R = L["Gold you received"], D = L["Your dispute"] }
 		for _, rec in pairs(lost) do
-			facts[#facts + 1] = { UI.Ago(rec.ts), names[rec.t] .. (rec.about and ", " .. rec.about or "") .. ((rec.reward or rec.amount) and ": " .. UI.Money(rec.reward or rec.amount) or "") }
+			local text = names[rec.t] .. (rec.about and ", " .. rec.about or "") .. ((rec.reward or rec.amount) and ": " .. UI.Money(rec.reward or rec.amount) or "")
+			-- Restoring one of these would undo something, so it has to say so.
+			local undone = rec.off == 1
+			facts[#facts + 1] = { UI.Ago(rec.ts), undone and L["%s, taken back"]:format(text) or text, undone and "bad" or nil }
+			if rec.note and rec.note ~= "" then
+				facts[#facts + 1] = { L["Note"], rec.note }
+			end
 		end
 		local target = contract and contract.target
 		draw({ head = L["LOST?"], name = target or L["Unknown"], face = target and Faces:Show(target), hint = L["Other players say you did this, but your game does not know it. That happens after a crash. Restore it only if it is true."], facts = facts, actions = {
@@ -649,7 +658,7 @@ function Detail:Refresh()
 				UI:Refresh()
 			end },
 			{ L["Not mine"], function()
-				Ledger:Discard(id, Compat.Now())
+				Ledger:Discard(id)
 				UI:Refresh()
 			end },
 		} })
@@ -709,9 +718,11 @@ function Detail:Refresh()
 					self:ShowPost(grudge.name)
 				end },
 				{ L["Forget"], function()
-					ns.Grudges:Forget(grudge.name)
-					self:ShowNothing()
-					UI:Refresh()
+					UI.Confirm(L["Forget %s? The count of kills is lost."]:format(grudge.name), function()
+						ns.Grudges:Forget(grudge.name)
+						self:ShowNothing()
+						UI:Refresh()
+					end)
 				end, true },
 			},
 		})

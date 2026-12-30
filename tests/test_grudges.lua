@@ -296,7 +296,7 @@ do
 	eq(grudge.evened, 1) eq(a.toasts, before + 1) eq(grudge.times, 1)
 	a.ns.UI:Open() a.ns.UI:ShowGrudge(TARGET)
 	eq(a.ns.UI.page, 3)
-	eq(a.ns.UI.pages[3].box.rows[1].rightSmall:GetText(), "You: 1. They: 1.")
+	eq(a.ns.UI.pages[3].box.rows[1].rightSmall:GetText(), "You killed them: 1")
 	a.check()
 	local saved = a.G.DeadmarkDB
 	saved.boards.Horde.grudges[TARGET:lower()].evened = "x"
@@ -315,7 +315,7 @@ do
 	local function share()
 		for _, f in ipairs(a.frames) do if f:GetText() == "Share in chat" and f:IsShown() then f:Click() return a.chatBox end end
 	end
-	eq(share(), "WANTED: Vex Nightfall. Reward 5g 2s 50c, posted by Mira Stormhold.")
+	eq(share(), "WANTED: [Deadmark: Vex Nightfall #" .. id .. "]. Reward 5g 2s 50c, posted by Mira Stormhold.")
 	a.units.target = { name = TARGET, guid = TGUID, faction = "Alliance", player = true, look = { 3, 4, 3, 58, "" } }
 	a.fire("PLAYER_TARGET_CHANGED")
 	w:advance(2)

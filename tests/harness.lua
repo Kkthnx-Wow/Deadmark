@@ -79,7 +79,7 @@ function M.world()
 end
 
 function M.client(world, name, opts)
-	local c = {
+	local c = { filters = {}, callbacks = {},
 		name = name, realm = opts.realm or 1, guild = opts.guild, group = opts.group, online = true,
 		frames = {}, errors = {}, units = {}, players = {}, prints = {}, money = 0, trade = { 0, 0 }, mails = {},
 		instance = false, faction = opts.faction or "Horde", guid = "Player-1-" .. name:gsub(" ", ""), secret = {},
@@ -206,15 +206,19 @@ function M.client(world, name, opts)
 		return 0
 	end
 	G.JoinTemporaryChannel = function(n) c.joined = n end
-	G.ChatFrameUtil = { OpenChat = function(text) c.chatBox = text end, AddMessageEventFilter = function(_, fn) c.filter = fn end }
+	G.ChatFrameUtil = { OpenChat = function(text) c.chatBox = text end, InsertLink = function(text) if not c.typing then return false end c.typing = c.typing .. text return true end, AddMessageEventFilter = function(event, fn)
+		c.filters[event] = fn
+	end }
+	G.IsModifiedClick = function(action) return c.shift == true and (action == nil or action == "CHATLINK") end
+	G.EventRegistry = { RegisterCallback = function(_, event, fn, owner) c.callbacks[event] = function(...) fn(owner, ...) end end }
 	G.ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
 
 	-- Trade and mail
 	G.GetPlayerTradeMoney = function() return c.trade[1] end
 	G.GetTargetTradeMoney = function() return c.trade[2] end
-	G.MAX_TRADABLE_ITEMS = 6
-	G.GetTradePlayerItemInfo = function(i) return i == 1 and c.trade.gives or nil end
-	G.GetTradeTargetItemInfo = function(i) return i == 1 and c.trade.gets or nil end
+	G.MAX_TRADE_ITEMS = 7
+	G.GetTradePlayerItemInfo = function(i) return i == (c.trade.slot or 1) and c.trade.gives or nil end
+	G.GetTradeTargetItemInfo = function(i) return i == (c.trade.slot or 1) and c.trade.gets or nil end
 	G.ERR_TRADE_COMPLETE = "Trade complete."
 	G.GetMoney = function() return c.money end
 	G.GetSendMailMoney = function() return c.mailMoney or 0 end

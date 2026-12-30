@@ -49,7 +49,8 @@ end
 
 -- Gold for something in the trade window is a sale, whatever is owed.
 local function hasItems(read)
-	for slot = 1, MAX_TRADABLE_ITEMS do
+	-- The last slot is for a service: an enchant, a lock picked.
+	for slot = 1, MAX_TRADE_ITEMS do
 		local name = read(slot)
 		if Compat.IsSecret(name) or name and name ~= "" then
 			return true
@@ -294,8 +295,9 @@ function Payment:Start()
 			return
 		end
 		-- The game may set the gold to zero before it says "complete", so what
-		-- both agreed to is kept.
-		if mine == 1 and theirs == 1 then
+		-- both agreed to is kept. From the first yes on, as the second may end the
+		-- trade without another event; any change takes both back.
+		if mine == 1 or theirs == 1 then
 			trade.final = { trade.mine, trade.theirs }
 			trade.sale = hasItems(GetTradePlayerItemInfo) or hasItems(GetTradeTargetItemInfo)
 		elseif trade.mine > 0 or trade.theirs > 0 then

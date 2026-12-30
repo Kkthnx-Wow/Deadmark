@@ -5,14 +5,14 @@
 local _, ns = ...
 local L, Ledger, Contracts, Compat, Faces, UI = ns.L, ns.Ledger, ns.Contracts, ns.Compat, ns.Faces, ns.UI
 
-local Form = { hours = 48 }
+local Form = { hours = 24 }
 UI.Form = Form
 
 local frame
 
 local PAD, WIDE = UI.PAD, UI.WIDE
 
-local TIMES = { { 24, L["1 day"] }, { 48, L["2 days"] }, { 96, L["4 days"] }, { 168, L["7 days"] } }
+local TIMES = { { 12, L["12 hours"] }, { 24, L["1 day"] }, { 48, L["2 days"] }, { 72, L["3 days"] } }
 
 local function anybody()
 	return #Faces:Recent() > 0 or #ns.Grudges:All() > 0
@@ -187,7 +187,7 @@ end
 function Form:Post(target)
 	setMode(self, nil)
 	frame.go:SetText(L["Post bounty"])
-	frame.moneyLabel:SetText(L["Reward"])
+	frame.moneyLabel:SetText(L["Reward, up to %d gold"]:format(Ledger.MAX_REWARD / 10000))
 	frame.target:SetText(target or currentEnemy() or "")
 	self:DrawHead()
 	frame.note:SetText("")

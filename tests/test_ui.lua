@@ -289,3 +289,23 @@ do
 	eq(kill(false), 0)
 	eq(kill(true, "hand"), 0)
 end
+
+-- A lost record says when it would take something back.
+do
+	local world = h.world()
+	local mira, evil = world:client("Mira Stormhold"), world:client("Ev Il")
+	mira.load(nil)
+	evil.load(nil)
+	world:advance(60)
+	mira.ns.Contracts:Post(TARGET, 5 * GOLD, 48, 0)
+	world:advance(5)
+	local bounty, copy = next(mira.ns.Ledger.contracts), {}
+	for k, v in pairs(mira.ns.Ledger:Contract(bounty)) do copy[k] = v end
+	copy.rev, copy.off, copy.direct = 2, 1, nil
+	world:deliver(evil, "Deadmark", "1R;1;" .. evil.ns.Codec.Encode(copy), "WHISPER", mira.name)
+	world:advance(1)
+	assert(mira.ns.Ledger:Lost(bounty))
+	mira.ns.UI:Open(bounty)
+	mira.check()
+	assert(lines(mira):find("Your bounty.*taken back"), lines(mira))
+end

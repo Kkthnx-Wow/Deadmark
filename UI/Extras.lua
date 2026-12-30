@@ -226,6 +226,7 @@ end
 local function say(text)
 	print("|cffe0a040Deadmark|r: " .. text)
 end
+UI.Say = say
 
 local commands = {}
 
@@ -234,13 +235,21 @@ function commands.post(rest)
 	UI.Detail:ShowPost(rest ~= "" and rest or nil)
 end
 
+local optionsWait
 function UI.OpenOptions()
 	if InCombatLockdown() then
+		optionsWait = true
 		say(L["The options open after combat."])
 		return
 	end
 	Settings.OpenToCategory(category:GetID())
 end
+Bus:OnEvent("PLAYER_REGEN_ENABLED", function()
+	if optionsWait then
+		optionsWait = nil
+		UI.OpenOptions()
+	end
+end)
 commands.options = UI.OpenOptions
 
 function commands.ignore(rest)
