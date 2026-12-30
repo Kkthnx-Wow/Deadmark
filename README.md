@@ -1,4 +1,4 @@
-# Deadmark
+# Deadmark: PvP Bounty Board
 
 Deadmark is a bounty board for world PvP on WoW Forever. Put a price on an enemy player, and anyone on your side who has the addon can claim the hunt, get the kill and collect the gold from you.
 
