@@ -1,0 +1,8 @@
+<Bindings>
+	<!-- Deadmark: Bindings.xml
+	     Author: Josh "Kkthnx" Russell
+	     The key that opens the board. -->
+	<Binding name="DEADMARK_TOGGLE" category="ADDONS">
+		Deadmark_Toggle()
+	</Binding>
+</Bindings>

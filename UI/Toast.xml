@@ -1,0 +1,61 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/ ..\FrameXML\UI.xsd">
+	<!-- Deadmark: UI/Toast.xml
+	     Author: Josh "Kkthnx" Russell
+	     The frame of an alert. UI/News.lua fills it. -->
+	<!-- For the game's own stack of toasts, which plays and hides it. -->
+	<ContainedAlertFrame name="DeadmarkToastTemplate" hidden="true" inherits="AlertFrameTemplate" virtual="true">
+		<Size x="360" y="95"/>
+		<Animations>
+			<AnimationGroup parentKey="animIn">
+				<Alpha fromAlpha="0" toAlpha="1" duration="0.2" order="1"/>
+			</AnimationGroup>
+			<AnimationGroup parentKey="waitAndAnimOut">
+				<Alpha startDelay="4" fromAlpha="1" toAlpha="0" duration="1" parentKey="animOut">
+					<Scripts>
+						<OnFinished>
+							self:GetRegionParent():Hide();
+						</OnFinished>
+					</Scripts>
+				</Alpha>
+			</AnimationGroup>
+		</Animations>
+		<!-- Our own picture: a square hole for the face, a sheet of paper for the text. -->
+		<Layers>
+			<Layer level="BACKGROUND">
+				<Texture file="Interface\AddOns\Deadmark\Art\Toast" setAllPoints="true"/>
+			</Layer>
+			<Layer level="BACKGROUND" textureSubLevel="1">
+				<Texture parentKey="Paper" hidden="true">
+					<Size x="53" y="53"/>
+					<Anchors>
+						<Anchor point="TOPLEFT" x="23" y="-21"/>
+					</Anchors>
+					<Color r="0.87" g="0.78" b="0.60"/>
+				</Texture>
+			</Layer>
+			<Layer level="BORDER">
+				<Texture parentKey="Icon">
+					<Size x="53" y="53"/>
+					<Anchors>
+						<Anchor point="TOPLEFT" x="23" y="-21"/>
+					</Anchors>
+				</Texture>
+			</Layer>
+			<Layer level="ARTWORK">
+				<!-- UI/News.lua moves the title, so that both stand in the middle of the paper. -->
+				<FontString parentKey="Title" inherits="QuestFont_Large" justifyH="LEFT" wordwrap="false">
+					<Size x="222" y="16"/>
+					<Anchors>
+						<Anchor point="TOPLEFT" x="107" y="-24"/>
+					</Anchors>
+				</FontString>
+				<FontString parentKey="Body" inherits="QuestFontNormalSmall" justifyH="LEFT" justifyV="TOP" maxLines="3">
+					<Size x="222" y="0"/>
+					<Anchors>
+						<Anchor point="TOPLEFT" relativeKey="$parent.Title" relativePoint="BOTTOMLEFT" x="0" y="-3"/>
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+	</ContainedAlertFrame>
+</Ui>

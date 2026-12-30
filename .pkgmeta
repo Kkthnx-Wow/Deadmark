@@ -1,0 +1,14 @@
+package-as: Deadmark
+
+enable-nolib-creation: no
+
+manual-changelog:
+    filename: CHANGELOG.md
+    markup-type: markdown
+
+# What players do not need. Files that start with a dot stay out by themselves.
+ignore:
+    - README.md
+    - CHANGELOG.md
+    - docs
+    - tests

@@ -1,0 +1,37 @@
+## Interface: 16001
+## Title: Deadmark
+## Notes: A bounty board for world PvP. Post gold on an enemy, claim the hunt, prove the kill.
+## Author: Josh "Kkthnx" Russell
+## X-License: All Rights Reserved
+## Version: 0.1.0
+## Category: Kkthnx's AddOns
+## Category-enUS: Kkthnx's AddOns
+## IconTexture: Interface\AddOns\Deadmark\Art\Icon
+## SavedVariables: DeadmarkDB
+## AddonCompartmentFunc: Deadmark_Toggle
+
+Libs/Bus.lua
+Libs/Store.lua
+Libs/Codec.lua
+Libs/Wire.lua
+Locales/Locale.lua
+Core/Compat.lua
+Core/Ledger.lua
+Core/Contracts.lua
+Core/Reputation.lua
+Core/Net.lua
+Core/Proof.lua
+Core/Sightings.lua
+Core/Faces.lua
+Core/Grudges.lua
+Core/Payment.lua
+Core/Start.lua
+UI/Skin.lua
+UI/Form.lua
+UI/Detail.lua
+UI/Lists.lua
+UI/Window.lua
+UI/Toast.xml
+UI/News.lua
+UI/World.lua
+UI/Extras.lua
