@@ -470,13 +470,14 @@ function Ledger:Accept(rec, direct, now, sender)
 	rec.from = not direct and sender or nil
 	if rec.t == "L" or rec.t == "K" then
 		rec.rank = rankOf(entry, rec, old, now)
-		rec.seen = old and old.direct and old.at == rec.at and old.seen or now
+		local known = old and old.direct and old.at == rec.at
+		rec.seen = known and old.seen or now
 		-- Until when it was really held, whatever a release says.
 		rec.held = rec.t == "L" and old and old.direct and math.max(math.min(old.ends, now), old.held or 0) or nil
 		rec.first = rec.t == "L" and heldSince(old, rec.since) or nil
 		if rec.t == "K" then
 			-- Right after login older pledges may still be on their way.
-			rec.early = old and old.at == rec.at and old.early or not (old and old.at == rec.at) and not ns.Net:HasCaughtUp() or nil
+			rec.early = known and old.early or not known and not ns.Net:HasCaughtUp() or nil
 		end
 	elseif entry and rec.off == 1 and (rec.t == "C" or rec.t == "P") then
 		-- A way out that shows up after the kill, with an older date on it. One
@@ -496,10 +497,11 @@ function Ledger:Accept(rec, direct, now, sender)
 		for _, payer in ipairs(view.payers) do
 			owed = owed or same(payer.name, rec.author)
 		end
-		if old and (old.off == 0 or rec.off == 1 or owed) then
+		-- What others told in the author's name can only help the real one.
+		if old and (old.off == 0 or rec.off == 1 or owed) and (old.direct or not old.void and not old.tardy) then
 			rec.void, rec.tardy = old.void, old.tardy
 			-- The author can send it again with a later date, so the first one counts.
-			rec.born = old.born or old.ts
+			rec.born = old.direct and (old.born or old.ts) or nil
 		else
 			local kill = view.kill
 			rec.void = view.state == "paid" or nil

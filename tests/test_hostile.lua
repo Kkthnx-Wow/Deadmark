@@ -1131,3 +1131,42 @@ do
 	eq(back.ns.Ledger:View(id).hunter, hunt.name)
 	eq(back.ns.Ledger:View(id).state, "killed")
 end
+
+-- Somebody passes on a pledge in another's name, dated after the kill. The real
+-- one, which comes from its author later, still counts.
+for _, early in ipairs({ true, false }) do
+	local w, mira, hunt, evil, wit, id = setup()
+	local before = math.floor(w.now)
+	mira.online = false
+	w:advance(5)
+	local back = relog(w, mira, deep(mira.G.DeadmarkDB))
+	w:advance(10)
+	local forged = { t = "P", id = id, author = wit.name, amount = 40 * GOLD, off = 0, ts = math.floor(w.now) + 60 }
+	if early then inject(w, evil, forged, back.name) end
+	realKill(w, hunt)
+	if not early then inject(w, evil, forged, back.name) end
+	inject(w, wit, { t = "P", id = id, amount = 40 * GOLD, off = 0, ts = before }, back.name)
+	totals(id, 45, back)
+end
+
+-- A kill told by somebody else at login, and by the hunter much later, does not
+-- open the first minutes again.
+do
+	local w, mira, hunt, evil, wit, id = setup()
+	local file = deep(mira.G.DeadmarkDB)
+	mira.online = false
+	w:advance(600)
+	local kill = killRec(w, id, { author = hunt.name, ts = math.floor(w.now) })
+	hunt.online = false
+	local back = relog(w, mira, file)
+	w:advance(10)
+	inject(w, evil, deep(kill), back.name)
+	eq(back.ns.Ledger:View(id).kill, nil)
+	w:advance(500)
+	inject(w, hunt, deep(kill), back.name)
+	assert(back.ns.Ledger:View(id).kill)
+	inject(w, wit, { t = "P", id = id, amount = 40 * GOLD, off = 0, ts = kill.at - 5 }, back.name)
+	inject(w, evil, { t = "L", id = id, ts = kill.at - 5, since = kill.at - 5, ends = kill.at + HOUR, off = 0 }, back.name)
+	totals(id, 5, back)
+	eq(back.ns.Ledger:View(id).hunter, hunt.name)
+end

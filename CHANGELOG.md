@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Nobody can make your pledge disappear by passing on a false copy of it.
+- A kill you first heard of from somebody else no longer reopens the first minutes after login when the hunter confirms it.
+
 ## 0.1.2
 
 - Sending the same pledge again with a later date no longer gets a payer out of paying.
