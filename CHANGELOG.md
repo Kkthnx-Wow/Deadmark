@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Sending the same pledge again with a later date no longer gets a payer out of paying.
+- A pledge or claim with an old date on it is only believed in the first minutes after you log in.
+
 ## 0.1.1
 
 Everybody you play with should update too. This version refuses bounties above the new limits, which 0.1.0 can still post.

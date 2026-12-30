@@ -1100,3 +1100,34 @@ do
 	assert(back.ns.Contracts:Post("Some One", GOLD, 24, 0))
 	back.check()
 end
+
+-- A payer sends the same pledge again after the kill, with a later date on it.
+do
+	local w, mira, hunt, _, wit, id = setup()
+	inject(w, wit, { t = "P", id = id, amount = 40 * GOLD, off = 0 })
+	w:advance(600)
+	realKill(w, hunt)
+	for _ = 1, 3 do
+		w:advance(60)
+		inject(w, wit, { t = "P", id = id, amount = 40 * GOLD, off = 0 })
+	end
+	totals(id, 45, mira, hunt)
+end
+
+-- A kill heard right after login is no open door for backdated records later.
+do
+	local w, mira, hunt, evil, wit, id = setup()
+	local file = deep(mira.G.DeadmarkDB)
+	mira.online = false
+	w:advance(600)
+	local back = relog(w, mira, file)
+	w:advance(15)
+	local before = math.floor(w.now) - 10
+	realKill(w, hunt)
+	w:advance(1200)
+	inject(w, wit, { t = "P", id = id, amount = 40 * GOLD, off = 0, ts = before })
+	inject(w, evil, { t = "L", id = id, ts = before, since = before, ends = before + 2 * HOUR, off = 0 })
+	totals(id, 5, back)
+	eq(back.ns.Ledger:View(id).hunter, hunt.name)
+	eq(back.ns.Ledger:View(id).state, "killed")
+end

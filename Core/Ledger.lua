@@ -46,6 +46,7 @@ local MAX_KILL_AGE = 7 * DAY -- a kill we hear of later than this does not count
 local MAX_CONTRACTS, MAX_UNFINISHED, MAX_HEARSAY, MAX_PER_AUTHOR = 2000, 600, 400, 60
 local MAX_LOST, MAX_LOST_FROM_ONE, MAX_LOST_IN_ONE = 50, 20, 8
 local MAX_FROM_ONE = 150 -- contracts by hearsay that one player brought
+local CATCH_UP = 5 * MINUTE -- after a kill heard at login, how long older records may still come
 local CLAIM_DELAY = 5 -- seconds a claim may be under way
 local MAX_JUMP = 50 -- a number this far ahead of ours is made up
 local MAX_PER_STRANGER = 3 -- records of one type by somebody with no part in it
@@ -71,6 +72,7 @@ function Ledger:Load(saved)
 					rec.from = type(rec.from) == "string" and rec.from or nil
 					rec.held = type(rec.held) == "number" and rec.held or nil
 					rec.owed = type(rec.owed) == "number" and rec.owed or nil
+					rec.born = type(rec.born) == "number" and rec.born or nil
 					rec.tardy = type(rec.tardy) == "number" and rec.tardy or nil
 				end
 				if records[key] and (rec.t == "L" or rec.t == "K") then
@@ -206,6 +208,11 @@ local function keepsPromises(old, new)
 		return new.since >= old.since
 	end
 	return true
+end
+
+-- A kill heard right after login: what was written before it may not be here yet.
+local function justLoggedIn(kill, now)
+	return kill.early and now - kill.seen < CATCH_UP
 end
 
 -- How many contracts by hearsay we would still take from this player.
@@ -379,7 +386,7 @@ local function rankOf(entry, rec, old, now)
 			alone = false
 			if other.t ~= rec.t then
 				-- A claim we first hear of after somebody's kill does not cover it.
-				if rec.t == "L" and other.at >= rec.since and other.seen < now and not other.early and other.seen - other.at <= Ledger.MAX_REPORT_DELAY then
+				if rec.t == "L" and other.at >= rec.since and other.seen < now and not justLoggedIn(other, now) and other.seen - other.at <= Ledger.MAX_REPORT_DELAY then
 					rank = now
 				end
 			elseif rec.t == "K" and other.at >= rec.at then
@@ -491,10 +498,12 @@ function Ledger:Accept(rec, direct, now, sender)
 		end
 		if old and (old.off == 0 or rec.off == 1 or owed) then
 			rec.void, rec.tardy = old.void, old.tardy
+			-- The author can send it again with a later date, so the first one counts.
+			rec.born = old.born or old.ts
 		else
 			local kill = view.kill
 			rec.void = view.state == "paid" or nil
-			rec.tardy = kill and not kill.stale and not (kill.rec.early and rec.ts <= kill.rec.at) and kill.rec.at or nil
+			rec.tardy = kill and not kill.stale and not (justLoggedIn(kill.rec, now) and rec.ts <= kill.rec.at) and kill.rec.at or nil
 		end
 	end
 	if not entry then
@@ -738,7 +747,7 @@ local function build(entry, now)
 		for i = #view.payers, 1, -1 do
 			local payer = view.payers[i]
 			local pledge = pledges[Compat.Key(payer.name)]
-			if pledge and (pledge.tardy and pledge.tardy >= view.kill.rec.at or pledge.rev == 1 and pledge.ts > view.kill.rec.at) then
+			if pledge and (pledge.tardy and pledge.tardy >= view.kill.rec.at or pledge.rev == 1 and (pledge.born or pledge.ts) > view.kill.rec.at) then
 				table.remove(view.payers, i)
 				view.total = view.total - payer.owes
 			end

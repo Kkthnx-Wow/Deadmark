@@ -9,7 +9,7 @@ Deadmark is a bounty board for world PvP on WoW Forever. Put a price on an enemy
 
 Open it with `/deadmark`, the minimap button, or a key you set in the game's key bindings.
 
-This is 0.1.1, a test version. It has been played with two clients so far, so expect rough edges and please report them. The bounties in these pictures are samples.
+This is 0.1.2, a test version. It has been played with two clients so far, so expect rough edges and please report them. The bounties in these pictures are samples.
 
 ## Posting a bounty
 
