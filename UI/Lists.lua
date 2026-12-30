@@ -288,7 +288,7 @@ function Board:Refresh()
 	end
 	fill(self.box, rows)
 	if open == 0 then
-		return L["Nobody is wanted right now. Post the first bounty, or wait: other players' boards reach you within a minute."]
+		return L["Nobody is wanted right now. Post the first bounty. After a login it can take a minute until those of other players arrive."]
 	elseif #list == 0 then
 		return L["No bounty matches. Try another name or class."], true
 	end
@@ -406,6 +406,7 @@ end
 local function show(page, rows, empty)
 	local left, match = sift(page, rows)
 	fill(page.box, left)
+	page.count = #left
 	if not match then
 		return L["Nothing matches. Try another name."], true
 	end
@@ -424,10 +425,12 @@ local function roleText(view)
 	local role = Contracts:Role(view)
 	if view.state == "paid" then
 		return Contracts.IsMe(view.hunter) and L["You killed, %s paid"]:format(view.poster) or L["%s killed, %s paid"]:format(view.hunter, role.poster and L["you"] or view.poster)
-	elseif role.kill then
+	elseif role.kill and role.kill == view.kill then
 		return L["You killed, %s pays"]:format(view.poster)
 	elseif role.holdsClaim then
 		return L["You hunt, %s pays"]:format(view.poster)
+	elseif role.kill then
+		return (role.kill.rejected and L["%s turned your kill down"] or L["You killed, %s decides"]):format(view.poster)
 	elseif role.poster then
 		return view.hunter and L["Your bounty, killed by %s"]:format(view.hunter) or L["Your bounty"]
 	elseif role.payer then

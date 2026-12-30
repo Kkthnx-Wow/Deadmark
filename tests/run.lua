@@ -23,7 +23,7 @@ for _, path in ipairs(h.readTOC("Deadmark.toc")) do
 		end
 	end
 end
-for _, name in ipairs({ "libs", "ledger", "contracts", "hostile", "exploits", "net", "world", "faces", "grudges", "links", "ui" }) do
+for _, name in ipairs({ "libs", "ledger", "contracts", "everyday", "hostile", "exploits", "word", "tricks", "net", "transport", "world", "faces", "grudges", "links", "ui", "sheet", "honest" }) do
 	local path = "tests/test_" .. name .. ".lua"
 	local ok, err = pcall(dofile, path)
 	if ok then print("  ok   " .. path) else fail(path .. ": " .. tostring(err)) end

@@ -35,13 +35,14 @@ local function cut(text, bytes)
 end
 
 -- The part of the player in a contract. killed: with a kill nobody turned down.
--- owes: what they still have to pay once there is a kill.
+-- owes: what they still have to pay once there is a kill. Until the poster has
+-- picked one of several hunters, only the poster can pay.
 function Contracts:Role(view)
 	local role = { poster = isMe(view.poster), hunter = false, payer = nil }
 	for _, payer in ipairs(view.payers) do
 		if isMe(payer.name) then
 			role.payer = payer
-			role.owes = not payer.settled and not payer.saysPaid and payer.owes or nil
+			role.owes = not payer.settled and not payer.saysPaid and (role.poster or not view.rivals) and payer.owes or nil
 		end
 	end
 	for _, kill in ipairs(view.kills) do
@@ -52,6 +53,12 @@ function Contracts:Role(view)
 	end
 	role.hunter = view.claim ~= nil and isMe(view.claim.author) or role.kill ~= nil
 	role.holdsClaim = view.claim ~= nil and isMe(view.claim.author)
+	-- A kill under somebody else's claim, and that claim is over: the next kill may
+	-- take its place.
+	if role.killed and role.kill.blocked and not role.kill.paid and (role.holdsClaim or not view.claim) then
+		role.again = true
+		role.killed = not role.holdsClaim
+	end
 	return role
 end
 
@@ -64,10 +71,15 @@ local function tooMuch()
 	return L["One player can put up to %d gold on a bounty."]:format(Ledger.MAX_REWARD / 10000)
 end
 
+-- Where players have surnames, a first name alone fits nobody.
+function Contracts.IsHalf(name)
+	return ns.me:find(" ", 1, true) ~= nil and not name:find(" ", 1, true)
+end
+
 function Contracts:Post(target, copper, hours, cond, note, ghash)
 	local now = Compat.Now()
-	target = Compat.CleanName(target or "")
-	if #target < 2 or #target > 60 or target:find("[%c|;%%]") then
+	target = Compat.TypedName(target or "")
+	if #target < 2 or #target > 60 or target:find("[%c|;%%]") or Contracts.IsHalf(target) then
 		return nil, L["Enter the full name of a player."]
 	end
 	if isMe(target) then
@@ -142,8 +154,13 @@ function Contracts:AddGold(id, copper)
 		return nil, L["Enter an amount."]
 	end
 	local role = self:Role(view)
-	if role.holdsClaim then
+	if isMe(view.target) then
+		return nil, L["This bounty is on you."]
+	elseif role.holdsClaim then
 		return nil, L["You are hunting this one. Give up the claim first."]
+	elseif role.killed then
+		-- Nobody hunts and pays at once: the pledge would never count.
+		return nil, L["You reported a kill for this bounty, so you cannot add gold."]
 	end
 	local owes = (role.payer and role.payer.owes or 0) + copper
 	if owes > Ledger.MAX_REWARD then
@@ -179,7 +196,9 @@ function Contracts:Claim(id)
 		return nil, L["This bounty is not open any more."]
 	end
 	local role = self:Role(view)
-	if role.payer then
+	if isMe(view.target) then
+		return nil, L["This bounty is on you."]
+	elseif role.payer then
 		return nil, L["You pay for this bounty, so you cannot hunt it."]
 	end
 	if view.claim and not role.holdsClaim then
@@ -248,7 +267,7 @@ function Contracts:CanDispute(view)
 		return false
 	end
 	for _, rec in ipairs(view.disputes) do
-		if isMe(rec.author) then
+		if isMe(rec.author) and (isMe(view.hunter) or Ledger.Same(rec.about, view.hunter)) then
 			return false
 		end
 	end
@@ -278,10 +297,10 @@ function Contracts:Dispute(id)
 	return done(Ledger:Write("D", id, { about = about, off = off, at = view.kill.rec.at }, Compat.Now()))
 end
 
-function Contracts:WithdrawDispute(id)
+function Contracts:WithdrawDispute(id, about)
 	local view = Ledger:View(id)
 	for _, rec in ipairs(view and view.disputes or {}) do
-		if isMe(rec.author) then
+		if isMe(rec.author) and (not about or Ledger.Same(rec.about, about)) then
 			return done(Ledger:Write("D", id, { about = rec.about, off = 1, at = rec.at }, Compat.Now()))
 		end
 	end
@@ -292,7 +311,15 @@ end
 -- poster picks one by paying; everybody else pays whom the poster picked.
 function Contracts:Payable(view)
 	local role, out = self:Role(view), {}
-	if view.state == "paid" or view.state == "cancelled" or not role.payer or role.payer.saysPaid then
+	if view.state == "paid" or not role.payer or role.payer.saysPaid then
+		return out
+	elseif view.state == "cancelled" then
+		-- Made before the cancel, but the poster heard of it too late.
+		for _, kill in ipairs(role.poster and view.rivals or {}) do
+			if kill.rec.at <= view.contract.ts then
+				out[#out + 1] = kill
+			end
+		end
 		return out
 	elseif not role.poster and view.rivals then
 		return out -- the poster has not picked yet, and nobody should pay twice
@@ -320,7 +347,7 @@ function Contracts:Debts(toMe, partner)
 	local out = {}
 	local function add(view, kill, payer)
 		local sure = kill == view.kill and (kill.paid or not view.rivals)
-		out[#out + 1] = { id = view.id, amount = payer.owes, at = kill.rec.at, sure = sure }
+		out[#out + 1] = { id = view.id, amount = payer.owes, at = kill.rec.at, sure = sure, settled = payer.settled }
 	end
 	for _, view in ipairs(Ledger:Views()) do
 		if toMe and #view.kills > 0 and view.state ~= "paid" then
@@ -331,7 +358,7 @@ function Contracts:Debts(toMe, partner)
 					add(view, role.kill, payer)
 				end
 			end
-		elseif #view.kills > 0 then
+		elseif not toMe and #view.kills > 0 and view.state ~= "cancelled" then
 			local kill = self:PayableTo(view, partner)
 			if kill then
 				add(view, kill, self:Role(view).payer)

@@ -66,20 +66,35 @@ function Ledger:Load(saved)
 			saved[id] = nil
 		else
 			for key, rec in pairs(records) do
+				-- Not every kind has one, but the key is made from it.
+				if type(rec) == "table" and type(rec.about) ~= "string" then
+					rec.about = nil
+				end
 				if not Codec.Fits(rec) or rec.id ~= id or key ~= Ledger.RecordKey(rec) then
 					records[key] = nil
 				else
 					rec.from = type(rec.from) == "string" and rec.from or nil
 					rec.held = type(rec.held) == "number" and rec.held or nil
 					rec.owed = type(rec.owed) == "number" and rec.owed or nil
+					rec.owedAt = type(rec.owedAt) == "number" and rec.owedAt or nil
 					rec.capped = type(rec.capped) == "number" and rec.capped or nil
 					rec.born = type(rec.born) == "number" and rec.born or nil
 					rec.tardy = type(rec.tardy) == "number" and rec.tardy or nil
+					rec.saidOff = rec.saidOff == true or nil
+					rec.fresh = rec.fresh == true or nil
+					rec.word = type(rec.word) == "table" and rec.word or nil
+					for who, at in pairs(rec.word or {}) do
+						if type(who) ~= "string" or type(at) ~= "number" then
+							rec.word[who] = nil
+						end
+					end
 				end
 				if records[key] and (rec.t == "L" or rec.t == "K") then
 					rec.rank = type(rec.rank) == "number" and rec.rank or rec.at or rec.since
 					rec.seen = type(rec.seen) == "number" and rec.seen or rec.ts
 					rec.first = type(rec.first) == "number" and rec.first or nil
+					rec.place = type(rec.place) == "number" and rec.place or nil
+					rec.free = rec.place and rec.free == true
 				end
 			end
 		end
@@ -96,6 +111,8 @@ function Ledger:LoadLists(lost, ignored)
 			for key, rec in pairs(list) do
 				if not Codec.Fits(rec) or rec.id ~= id then
 					list[key] = nil
+				elseif type(rec.from) ~= "string" then
+					rec.from = nil
 				end
 			end
 		end
@@ -234,9 +251,8 @@ function Ledger:HearsayRoom(sender)
 	return math.min(MAX_HEARSAY - hearsay, MAX_FROM_ONE - brought)
 end
 
--- Makes room on the board for one more contract, or says that there is none.
--- Our own only have the limit for each player, so that a flood never keeps us
--- from posting. When it is full, whoever has the most loses their oldest.
+-- Makes room for one more contract, or says that there is none. A full board drops
+-- the oldest of whoever has most; only the limit for each player binds our own.
 function Ledger:ClearRoom(author, now, direct, sender)
 	local me, from = Compat.Key(author), Compat.Key(sender or "")
 	local total, unfinished, hearsay, active = 0, 0, 0, 0
@@ -456,10 +472,14 @@ function Ledger:Accept(rec, direct, now, sender)
 
 	local key = recordKey(rec)
 	local old = entry and entry.records[key]
-	local confirmed = false
+	local confirmed, shrunk = false, nil
 	if old then
 		if old.direct and not direct then
 			-- Hearsay never replaces what the author told us.
+			if rec.t == "C" and rec.off == 1 and old.off == 0 and rec.rev > old.rev and not old.saidOff then
+				old.saidOff = true
+				self:Touch(rec.id)
+			end
 			return rec.rev > old.rev and "hearsay" or "same"
 		elseif direct and not old.direct then
 			confirmed = Codec.Encode(rec) == Codec.Encode(old)
@@ -472,10 +492,21 @@ function Ledger:Accept(rec, direct, now, sender)
 					return "same"
 				end
 			end
-			-- A pledge may get smaller until it is owed: we may have missed that it
-			-- was taken back in between.
-			local anew = rec.t == "P" and rec.ts >= old.ts and not next(self:View(rec.id, now).kills)
-			if not anew and not keepsPromises(old, rec) then
+			-- Until it is owed a pledge may shrink: we may have missed that it was taken back.
+			-- One that owes keeps its debt, but its text is taken in, or boards stay apart.
+			if rec.t == "P" and rec.ts >= old.ts and rec.amount < old.amount then
+				local view, judged = self:View(rec.id, now), false
+				for _, kill in ipairs(view.kills) do
+					-- Of a kill made while we were away we cannot say what came first, as
+					-- long as we are still catching up.
+					judged = judged or not kill.rejected and (rec.ts > kill.rec.at or not (kill.stale or kill.rec.early) or now - kill.rec.seen >= CATCH_UP)
+				end
+				for _, payer in ipairs(judged and view.payers or {}) do
+					if same(payer.name, rec.author) then
+						shrunk = math.max(payer.owes, old.amount)
+					end
+				end
+			elseif not keepsPromises(old, rec) then
 				return "refused"
 			end
 		end
@@ -490,12 +521,18 @@ function Ledger:Accept(rec, direct, now, sender)
 		local owed = math.max(old.owed or 0, old.reward)
 		rec.owed = owed > rec.reward and owed or nil
 	end
-	-- Who has paid all they owed can add no debt afterwards, or a closed deal
-	-- would open again. A part payment does not count.
+	if rec.t == "P" and direct then
+		-- What it owed before it got smaller stays until it is taken back or raised.
+		rec.owed = shrunk or old and old.direct and old.owed and old.owed > rec.amount and next(self:View(rec.id, now).kills) and old.owed or nil
+		rec.owedAt = rec.owed and (shrunk and now or old.owedAt) or nil
+	end
+	-- Who has paid all they owed can add no debt, or a closed deal would open again.
+	-- Its date proves nothing, except while older records arrive after a login.
 	if old and old.direct and direct and (rec.t == "C" or rec.t == "P") then
 		rec.capped = old.capped
-		for _, payer in ipairs(self:View(rec.id, now).payers) do
-			if payer.settled and same(payer.name, rec.author) and rec.ts > payer.settledAt then
+		local view = self:View(rec.id, now)
+		for _, payer in ipairs(view.payers) do
+			if payer.settled and same(payer.name, rec.author) and (rec.ts > payer.settledAt or view.state == "paid" and ns.Net:HasCaughtUp()) then
 				rec.capped = payer.owes
 			end
 		end
@@ -512,6 +549,9 @@ function Ledger:Accept(rec, direct, now, sender)
 		if rec.t == "K" then
 			-- Right after login older pledges may still be on their way.
 			rec.early = known and old.early or not known and not ns.Net:HasCaughtUp() or nil
+			if known then
+				rec.place, rec.free = old.place, old.free
+			end
 		end
 	elseif entry and rec.off == 1 and (rec.t == "C" or rec.t == "P") then
 		-- A way out that shows up after the kill, with an older date on it. One
@@ -523,22 +563,23 @@ function Ledger:Accept(rec, direct, now, sender)
 		end
 	end
 	if entry and rec.t == "P" then
-		-- A pledge on a deal that is done would open it again.
-		-- First heard of after a kill that was reported while we listened: whatever
-		-- its date says, the hunter did not kill for it.
-		-- One that was taken back before comes in like a new one.
+		-- One on a closed deal would open it again. One first heard of after the kill was
+		-- not what the hunter killed for, whatever its date says.
 		local view, owed = self:View(rec.id, now), false
 		for _, payer in ipairs(view.payers) do
 			owed = owed or same(payer.name, rec.author)
 		end
 		-- What others told in the author's name can only help the real one.
 		if old and (old.off == 0 or rec.off == 1 or owed) and (old.direct or not old.void and not old.tardy) then
-			rec.void, rec.tardy = old.void, old.tardy
+			rec.void, rec.tardy, rec.word = old.void, old.tardy, old.word
+			-- Seen from its start, so its age is known also after a raise.
+			rec.fresh = old.direct and old.fresh or rec.rev == 1 or nil
 			-- The author can send it again with a later date, so the first one counts.
 			rec.born = old.direct and (old.born or old.ts) or math.min(rec.ts, now)
 		else
 			local kill = view.kill
 			rec.born = math.min(rec.ts, now)
+			rec.fresh = rec.rev == 1 or old and old.direct or nil
 			rec.void = view.state == "paid" or nil
 			rec.tardy = kill and not kill.stale and not (justLoggedIn(kill.rec, now) and rec.ts <= kill.rec.at) and kill.rec.at or nil
 		end
@@ -597,6 +638,9 @@ local function bestKill(a, b)
 	end
 	if a.blocked ~= b.blocked then
 		return b.blocked
+	end
+	if a.place and b.place and a.place ~= b.place then
+		return a.place < b.place
 	end
 	if a.claimed ~= b.claimed then
 		return a.claimed
@@ -668,7 +712,8 @@ local function build(entry, now)
 			local paid = sent ~= nil and (direct("R;" .. author .. ";" .. poster) ~= nil
 				or not (no and no.off ~= 1 and no.ts > sent.ts and (no.off == 2 or no.at == rec.at)))
 			local age = rec.seen - rec.at
-			if paid or rec.at >= contract.created - SLOW_CLOCK and rec.at <= contract.expires + MINUTE and Ledger.Meets(contract.cond, rec.flags) and (payer or age <= MAX_KILL_AGE) then
+			local fits = rec.at >= contract.created - SLOW_CLOCK and rec.at <= contract.expires + MINUTE and Ledger.Meets(contract.cond, rec.flags)
+			if paid or fits and (payer or age <= MAX_KILL_AGE) then
 				-- One doubt turns down one kill, off = 2 all of this hunter.
 				local all = no ~= nil and no.off == 2
 				kills[author] = {
@@ -679,6 +724,7 @@ local function build(entry, now)
 					blocked = false,
 					claimed = false,
 					paid = paid,
+					fits = fits,
 					paidAt = paid and sent.ts or nil,
 					rejected = not paid and no ~= nil and no.off ~= 1 and (all or no.at == rec.at),
 				}
@@ -698,14 +744,20 @@ local function build(entry, now)
 			owes = not rec.void and not (own and not own.rejected and rec.ts > own.rec.ts and own.rec.seen <= rec.ts + MINUTE)
 		else
 			for other, kill in pairs(kills) do
-				if other ~= author and not kill.rejected and (kill.paid or not kill.stale) and (rec.late or kill.rec.at <= rec.ts) then
+				if other ~= author and not kill.rejected and kill.fits and not kill.stale and (rec.late or kill.rec.at <= rec.ts) then
 					owes = true
 				end
 			end
 		end
 		if owes then
-			view.payers[#view.payers + 1] = { name = rec.author, owes = rec.capped or rec.amount }
-			view.total = view.total + (rec.capped or rec.amount)
+			-- What it owed before only counts while a kill from then does.
+			local before = false
+			for _, kill in pairs(kills) do
+				before = before or not kill.rejected and kill.rec.at <= (rec.owedAt or 0)
+			end
+			local due = rec.capped or before and rec.owed or rec.amount
+			view.payers[#view.payers + 1] = { name = rec.author, owes = due }
+			view.total = view.total + due
 			kills[author], claims[author] = nil, nil
 		end
 	end
@@ -754,8 +806,36 @@ local function build(entry, now)
 		kill.grade = kill.witnesses > 0 and Ledger.WITNESSED or kill.rec.how
 		view.kills[#view.kills + 1] = kill
 	end
+	-- The poster decides between hunters anyway, so the order of the kills on their
+	-- board counts here too, and boards that heard them at other times agree.
+	local ordered = me ~= poster
+	for _, kill in ipairs(view.kills) do
+		if me ~= poster and kill.rec.free then
+			kill.blocked = false
+		elseif me ~= poster and kill.rec.free == false and (kill.stale or kill.rec.early) and Compat.Key(kill.rec.author) ~= me then
+			-- We were away when it was made, so we cannot say which came first. The
+			-- claim has to cover the kill by its own date. The hunter was there.
+			for other, claim in pairs(claims) do
+				if Compat.Key(kill.rec.author) ~= other and claim.since <= kill.rec.at and claim.ends > kill.rec.at then
+					kill.blocked = true
+				end
+			end
+		end
+		ordered = ordered and (kill.rejected or kill.rec.place ~= nil)
+	end
+	for _, kill in ipairs(view.kills) do
+		kill.place = ordered and not kill.rejected and kill.rec.place or nil
+	end
 	table.sort(view.kills, bestKill)
 	view.kill = view.kills[1]
+	-- The first that was reported in time, wherever the poster puts it. It undoes a
+	-- cancel, and it makes them late.
+	local timely
+	for _, kill in ipairs(view.kills) do
+		if not kill.rejected and not kill.blocked and not kill.stale and (not timely or kill.rec.at < timely.rec.at) then
+			timely = kill
+		end
+	end
 	for _, kill in ipairs(view.kills) do
 		if kill.paid and not (view.kill.paid and view.kill.paidAt <= kill.paidAt) then
 			view.kill = kill
@@ -764,6 +844,8 @@ local function build(entry, now)
 	-- Against somebody's claim a kill only counts when the poster pays for it.
 	if view.kill and not view.kill.paid and (view.kill.rejected or view.kill.blocked) then
 		view.kill = nil
+	elseif contract.off == 1 and view.kill and not view.kill.paid and timely then
+		view.kill = timely
 	end
 	for _, kill in ipairs(view.kills) do
 		if kill ~= view.kill and not kill.rejected and not (view.kill and view.kill.paid) then
@@ -775,20 +857,41 @@ local function build(entry, now)
 	-- A cancel only counts from the poster in person, and when nobody had killed
 	-- the target yet. A kill nobody heard of in time does not undo it.
 	local cancelled = contract.off == 1 and contract.direct == true
-	view.saidCancelled = contract.off == 1 and not cancelled
+	view.saidCancelled = contract.off == 1 and not cancelled or contract.off == 0 and contract.saidOff == true
 	if view.kill and cancelled and view.kill.stale and not view.kill.paid then
+		-- The poster still has to see it: boards that heard it in time say they owe.
+		view.rivals = view.rivals or {}
+		table.insert(view.rivals, 1, view.kill)
 		view.kill = nil
-	elseif view.kill and cancelled and (contract.late or view.kill.rec.at <= contract.ts) then
+	elseif view.kill and cancelled and (contract.late or view.kill.rec.at <= contract.ts or timely and timely.rec.at <= contract.ts) then
 		cancelled = false
 	end
 
-	-- Who pledged after the kill owes nothing, and has no say in it. Only a first
-	-- pledge can be judged by its date: a raised one was there before.
+	-- Did the hunter not know of this pledge when they made the kill? On other
+	-- boards their own word counts for more than when it arrived there.
+	local function missed(pledge, pledger)
+		local at, hunter = view.kill.rec.at, Compat.Key(view.kill.rec.author)
+		local word = pledge.word or {}
+		if hunter ~= me then
+			if word[hunter] == at then
+				return false
+			elseif word[hunter] == -at and not direct("S;" .. pledger .. ";" .. hunter) then
+				return true
+			end
+		end
+		return pledge.tardy ~= nil and pledge.tardy >= at
+	end
+	-- Who pledged after the kill owes nothing, and has no say in it. The date only tells
+	-- for a pledge we know from its first version.
 	if view.kill then
 		for i = #view.payers, 1, -1 do
 			local payer = view.payers[i]
 			local pledge = pledges[Compat.Key(payer.name)]
-			if pledge and (pledge.tardy and pledge.tardy >= view.kill.rec.at or pledge.rev == 1 and (pledge.born or pledge.ts) > view.kill.rec.at) then
+			-- The poster may pay for a kill that misses the terms, but only for
+			-- themselves. Who has paid as well stays on record.
+			local got = direct("R;" .. Compat.Key(view.kill.rec.author) .. ";" .. Compat.Key(payer.name))
+			local excused = not view.kill.fits and not (got and got.amount >= payer.owes)
+			if pledge and (excused or missed(pledge, Compat.Key(payer.name)) or (pledge.rev == 1 or pledge.fresh) and (pledge.born or pledge.ts) > view.kill.rec.at) then
 				table.remove(view.payers, i)
 				view.total = view.total - payer.owes
 			end
@@ -817,12 +920,12 @@ local function build(entry, now)
 			end
 		end
 		-- Late is a judgement, so only for what was reported while we listened.
-		view.dueAt = (view.kill.stale and view.kill.rec.seen or view.kill.rec.at) + Ledger.GRACE
-		view.overdue = not settled and now >= view.dueAt and not view.kill.stale and not view.hearsay
+		local due = not view.kill.paid and timely or view.kill
+		view.dueAt = (due.stale and due.rec.seen or due.rec.at) + Ledger.GRACE
+		view.overdue = not settled and now >= view.dueAt and not due.stale and not view.hearsay
 		until_(view.dueAt)
-		-- The hunter's word alone closes it late: a made-up kill with a made-up
-		-- receipt must leave the poster time to turn it down. With another hunter
-		-- in the running only the poster can.
+		-- The hunter's word alone closes it late, so that the poster can turn down a
+		-- made-up kill. With another hunter in the running only the poster closes it.
 		view.settled = settled and (view.kill.paid or now >= view.dueAt and not view.rivals)
 	end
 
@@ -871,6 +974,117 @@ local function build(entry, now)
 	view.huntable = view.active or (view.state == "killed" or view.state == "disputed") and now < contract.expires and not view.kill.paid
 	view.changesAt = changesAt
 	return view
+end
+
+local wordAt = {} -- id;name = when the poster or the hunter last told us, this session
+
+-- What somebody with a part in the contract says about when things reached them, where
+-- boards judge the same records differently (docs/design.md, Trust).
+-- K, from the poster: place = the order of the kills, sure = no claim is in the way.
+-- P, from the hunter: sure = they knew this pledge before their kill. "No" is final.
+-- at: the date of the kill.
+function Ledger:Word(sender, id, t, about, at, place, sure)
+	local entry = self.contracts[id]
+	local contract = entry and entry.records.C
+	if not contract or not contract.direct then
+		return
+	end
+	local from, byPoster = Compat.Key(sender), same(sender, contract.author)
+	if t == "K" and byPoster then
+		local kill = entry.records["K;" .. Compat.Key(about)]
+		if kill and kill.direct and kill.at == at then
+			wordAt[id .. ";" .. from] = GetTime()
+			if kill.place ~= place or kill.free ~= sure then
+				kill.place, kill.free = place, sure
+				self:Touch(id)
+			end
+		end
+	elseif t == "P" and not same(sender, about) then
+		local pledge, own = entry.records["P;" .. Compat.Key(about)], entry.records["K;" .. from]
+		if pledge and pledge.direct and own and own.direct and own.at == at and (not sure or (pledge.born or pledge.ts) <= at) then
+			wordAt[id .. ";" .. from] = GetTime()
+			pledge.word = pledge.word or {}
+			if pledge.word[from] ~= -at and pledge.word[from] ~= (sure and at or -at) then
+				pledge.word[from] = sure and at or -at
+				self:Touch(id)
+			end
+		end
+	end
+end
+
+-- What our word is good for in this contract, for Word on the other boards.
+-- asked: also what is only of use to a board that judged a pledge otherwise.
+function Ledger:MyWord(id, asked)
+	local view, out, claims = self:View(id), {}, false
+	if not view or view.hearsay or #view.kills == 0 then
+		return out
+	end
+	local records, poster, live = self.contracts[id].records, same(view.poster, ns.me), 0
+	for _, rec in pairs(records) do
+		claims = claims or rec.t == "L" and rec.direct
+	end
+	for _, kill in ipairs(view.kills) do
+		live = live + (kill.rejected and 0 or 1)
+	end
+	for i, kill in ipairs(view.kills) do
+		local at, mine = kill.rec.at, same(kill.rec.author, ns.me)
+		if poster and not kill.rejected and (live > 1 or claims) then
+			out[#out + 1] = { t = "K", about = kill.rec.author, at = at, place = i, sure = not kill.blocked }
+		end
+		for _, rec in pairs(mine and records or {}) do
+			if rec.t == "P" and rec.direct and not rec.void then
+				local missed = rec.tardy ~= nil and rec.tardy >= at or rec.fresh and (rec.born or rec.ts) > at or false
+				if missed or asked and (rec.born or rec.ts) <= at then
+					out[#out + 1] = { t = "P", about = rec.author, at = at, place = 0, sure = not missed }
+				end
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.t ~= b.t then
+			return a.t < b.t
+		elseif a.place ~= b.place then
+			return a.place < b.place
+		elseif a.at ~= b.at then
+			return a.at < b.at
+		end
+		return Compat.Key(a.about) < Compat.Key(b.about)
+	end)
+	return out
+end
+
+-- Whose word would settle something here: { [name] = true }. What was said may
+-- have changed while we were away, so it is asked for again.
+local NOBODY = {}
+function Ledger:WordWanted(id)
+	local view = self:View(id)
+	if not view or view.hearsay or view.closed or #view.kills == 0 then
+		return NOBODY
+	end
+	local out, payer = {}, same(view.poster, ns.me)
+	local function old(name)
+		local at = wordAt[id .. ";" .. Compat.Key(name)]
+		return not at or GetTime() - at > HOUR
+	end
+	local live, blocked = 0, false
+	for _, kill in ipairs(view.kills) do
+		if not kill.rejected then
+			live, blocked = live + 1, blocked or kill.blocked or kill.rec.free ~= nil
+			for _, rec in pairs(self.contracts[id].records) do
+				if rec.t == "P" and rec.direct and (rec.tardy or payer or same(rec.author, ns.me)) and old(kill.rec.author) then
+					out[kill.rec.author] = true
+				end
+			end
+		end
+	end
+	for _, rec in pairs(live == 1 and self.contracts[id].records or {}) do
+		blocked = blocked or rec.t == "L" and rec.direct
+	end
+	if (live > 1 or blocked) and old(view.poster) then
+		out[view.poster] = true
+	end
+	out[ns.me] = nil
+	return out
 end
 
 -- Do not change what comes back: it is kept until the contract changes.
@@ -955,6 +1169,7 @@ function Ledger:Found(rec, now, sender)
 	if mine and sameContent(rec, mine) or rec.rev > (mine and mine.rev or 0) + MAX_JUMP then
 		return
 	end
+	rec.from = sender
 	local list = self.lost[rec.id]
 	local known = list and list[key]
 	if known and (known.rev >= rec.rev or known.no and sameContent(rec, known)) then
@@ -1008,7 +1223,8 @@ function Ledger:Lost(id)
 	end
 	local out
 	for key, rec in pairs(list) do
-		if not rec.no then
+		-- The list is shared by all characters of a faction.
+		if not rec.no and same(rec.author, ns.me) then
 			out = out or {}
 			out[key] = rec
 		end
@@ -1085,12 +1301,8 @@ function Ledger:Prune(now)
 		end
 	end
 	for id, list in pairs(self.lost) do
-		local at = list
-		if type(list) == "table" then
-			local _, rec = next(list)
-			at = rec and rec.ts or 0
-		end
-		if at + KEEP < now then
+		local _, rec = next(list)
+		if (rec and rec.ts or 0) + KEEP < now then
 			self.lost[id] = nil
 		end
 	end
@@ -1153,9 +1365,8 @@ function Ledger:RewardOf(ids)
 	return total
 end
 
--- Ids of the open bounties on this player, or nil. The name decides; the
--- stand-in, which anybody can copy into a bounty on another name, only helps
--- when the game hides the name.
+-- Ids of the open bounties on this player, or nil. The name decides. Anybody can copy
+-- the stand-in, so it only helps when the game hides the name.
 function Ledger:BountiesOn(name)
 	return self:Wanted().names[Compat.Key(name)]
 end

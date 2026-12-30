@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.1.5
+
+Please update if you use 0.1.1 to 0.1.4. In those versions the Grudges and History pages stop with a Lua error as soon as they have an entry.
+
+### Paying and getting paid
+
+- When you trade a hunter the exact amount of one of two bounties, that one is marked as paid. One trade for both also books the certain one when two hunters are in the running for the other.
+- If you cancel a bounty before you hear that somebody already made the kill, you can still pay for it. Before, others saw you as late and you had no button to pay.
+- You're told to pay your pledge once the poster has picked the hunter, not earlier.
+- Gold you pledged after a kill isn't owed for that kill, even if you raised it later. You also owe nothing when the poster pays for a kill that misses the bounty's conditions.
+- "Fill in mail" is gone once the hunter has confirmed your payment, so nobody pays twice.
+- After a poster turned a kill down, you can pledge a smaller amount again.
+
+### Hunting
+
+- If you killed the target under somebody else's claim, your next kill counts once that claim is over. Before, it was ignored.
+- A poster can turn down kills by two different hunters. Before, the second one had no button.
+- A contract's page and your list say when the poster turned your kill down or still has to decide on it.
+- You can't hunt a bounty on yourself or add gold to it. You also can't add gold once you reported a kill, because that gold never counted.
+
+### Closed loopholes
+
+- Gold added with an old date on it doesn't open a paid deal again.
+- Paying for an old made-up kill doesn't bring back gold you took off the bounty.
+- A poster can't cancel after an honest kill, or get more time to pay, by having a friend report another one later.
+- One made-up message can't make every player send their whole board.
+
+### Names
+
+- The form and `/deadmark ignore` ask for the full name. A first name alone matched nobody.
+- Names typed with a small accented first letter find the player.
+- Your new guild shows up on other boards right away.
+
+### Boards
+
+- Boards agree more often on who made the kill first and what is owed, also when somebody was offline at the time.
+- With nothing going on, the addon sends about a third of the messages it used to. New players usually get the whole board sooner.
+- When the hidden channel is full, guild, group and whisper messages still go out.
+- When others say that a bounty was cancelled, its page shows that.
+- After a crash, "Restore" brings back the kill and the payments of your bounty within two minutes. It used to take about eleven.
+- Records that one of your characters lost aren't offered to your other characters.
+- A damaged record in the saved file doesn't stop the addon from loading, and a large board doesn't cause a stutter after you log in.
+
 ## 0.1.4
 
 - Right-click an enemy's target or focus frame to post a bounty on them. If they already have one, you can open it from there.

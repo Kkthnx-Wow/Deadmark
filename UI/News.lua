@@ -124,7 +124,7 @@ local own = {
 		return L["Somebody else's hunt"], L["%s holds the claim. The poster may still pay you."]:format(view.claim and view.claim.author or L["Somebody else"])
 	end,
 	second = function(view)
-		return L["Kill recorded"], L["%s reported a kill first. The poster decides who is paid."]:format(view.hunter or view.target)
+		return L["Kill recorded"], L["%s reported a kill first. The poster decides who is paid."]:format(view.hunter)
 	end,
 	gotPaid = function(view)
 		return L["Payment received"], L["For the kill of %s."]:format(view.target)
@@ -136,6 +136,10 @@ local own = {
 		return L["Check this payment"], L["The mail from %s names another kill. If it is right, press \"I was paid\"."]:format(sender)
 	end,
 	wasItPaid = function(view, name)
+		if not Contracts.IsMe(view.hunter) then
+			-- There is no button for it before the poster has picked.
+			return L["Was that the reward?"], L["%s gave you gold. If it was for %s, they have to press \"I have paid\" first."]:format(name, view.target)
+		end
 		return L["Was that the reward?"], L["%s gave you gold. If it was for %s, press \"I was paid\"."]:format(name, view.target)
 	end,
 	didYouPay = function(view, name)
@@ -227,11 +231,14 @@ Bus:On("RECORD", function(rec, old)
 		elseif rec.off == 1 and role.holdsClaim and not (old and old.off == 1) then
 			toast(L["Bounty cancelled"], L["%s: taken down."]:format(view.target), rec.id)
 		end
-	elseif rec.t == "L" and role.payer and rec.rev == 1 and isNews(rec) then
+	elseif rec.t == "L" and role.payer and rec.off == 0 and (rec.rev == 1 or old and old.since ~= rec.since) and isNews(rec) then
 		toast(L["Hunt started"], L["%s hunts %s."]:format(rec.author, view.target), rec.id)
 	elseif rec.t == "K" and (not old or old.at ~= rec.at) and role.payer and isNews(rec) then
-		local first = view.hunter and Ledger.Same(view.hunter, rec.author)
-		local body = first and L["%s, by %s. You owe %s."]:format(view.target, rec.author, UI.Money(role.payer.owes)) or L["%s, by %s too. The poster decides who is paid."]:format(view.target, rec.author)
+		local first = view.hunter and view.state ~= "cancelled" and Ledger.Same(view.hunter, rec.author)
+		local body = first and L["%s, by %s. You owe %s."]:format(view.target, rec.author, UI.Money(role.payer.owes))
+			or view.state == "cancelled" and L["%s, by %s, after the bounty was cancelled."]:format(view.target, rec.author)
+			or not view.hunter and (role.poster and L["%s, by %s. It only counts if you pay."] or L["%s, by %s. It only counts if the poster pays."]):format(view.target, rec.author)
+			or (role.poster and L["%s, by %s too. You decide who is paid."] or L["%s, by %s too. The poster decides who is paid."]):format(view.target, rec.author)
 		toast(L["Target killed"], body, rec.id, SOUNDKIT.PVP_THROUGH_QUEUE, "Dead")
 	elseif rec.t == "S" and not old and Contracts.IsMe(rec.about) and rec.via ~= "t" and hasPaid(view, rec.author) == false then
 		toast(L["Payment sent"], L["By %s. Gold by mail can take an hour."]:format(rec.author), rec.id)

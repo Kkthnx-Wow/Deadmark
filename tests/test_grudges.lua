@@ -159,7 +159,7 @@ do
 	end
 	eq(a.ns.Reputation:Of(a.name).posted, 12)
 	a.ns.UI:Open() a.ns.UI:ShowPage(5) a.check()
-	local rows = a.ns.UI.pages[5].box.rows
+	local rows = a.ns.UI.pages[5].box.drawnRows
 	eq(#rows, 1) eq(rows[1].medal:IsShown(), false)
 end
 
@@ -188,13 +188,13 @@ do
 	toast:Click() a.check()
 	eq(a.ns.UI.Detail.form ~= nil, true)
 	a.ns.UI:ShowPage(3)
-	local rows = a.ns.UI.pages[3].box.rows
+	local rows = a.ns.UI.pages[3].box.drawnRows
 	eq(#rows, 1)
 	rows[1]:Click() a.check()
 	eq(a.ns.UI.Detail.grudge, TARGET)
 	a.ns.Grudges:Forget(TARGET)
 	w:advance(3) a.ns.UI:Refresh() a.check()
-	eq(#a.ns.UI.pages[3].box.rows, 0)
+	eq(#a.ns.UI.pages[3].box.drawnRows, 0)
 	a.ns.settings:Set("grudges", false)
 	local before = a.toasts
 	die(w, a, { { sourceGUID = TGUID } })
@@ -372,7 +372,7 @@ do
 	eq(grudge.evened, 1) eq(a.toasts, before + 1) eq(grudge.times, 1)
 	a.ns.UI:Open() a.ns.UI:ShowGrudge(TARGET)
 	eq(a.ns.UI.page, 3)
-	eq(a.ns.UI.pages[3].box.rows[1].rightSmall:GetText(), "You killed them: 1")
+	eq(a.ns.UI.pages[3].box.drawnRows[1].rightSmall:GetText(), "You killed them: 1")
 	a.check()
 	local saved = a.G.DeadmarkDB
 	saved.boards.Horde.grudges[TARGET:lower()].evened = "x"

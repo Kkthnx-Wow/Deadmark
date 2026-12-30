@@ -1,9 +1,10 @@
 -- Deadmark: Core/Net.lua
 -- Author: Josh "Kkthnx" Russell
 --
--- Keeps the boards of all players alike. Four things travel: single records
--- when something happens, a digest now and then to find what is missing,
--- sightings, and what players look like. See docs/design.md for the trust rules.
+-- Keeps the boards of all players alike. What travels: single records when
+-- something happens, a digest now and then to find what is missing, sightings,
+-- what players look like, and what those with a part in a contract say about the
+-- order of things. See docs/design.md for the trust rules.
 local _, ns = ...
 local Codec, Ledger, Compat, Bus = ns.Codec, ns.Ledger, ns.Compat, ns.Bus
 
@@ -12,6 +13,9 @@ ns.Net = Net
 
 local PREFIX, CHANNEL, VERSION = "Deadmark", "DeadmarkNet", "1"
 local MAX_HOPS, BUCKETS = 3, 30
+-- The server drops messages without a word, and the next digest can be a quarter
+-- of an hour away. What is judged by when it arrives goes out again before that.
+local AGAIN = { 30, 180 }
 local ORDER = { C = 1, P = 2, L = 3, K = 4, W = 5, S = 6, R = 7, D = 8 }
 
 Net.bridges = {} -- saved: people reached outside our channel, name = last heard
@@ -35,6 +39,8 @@ local function groupRoute()
 	end
 end
 
+local joining = true -- the channel is not there yet, right after login
+
 local function send(message, route, target)
 	if C_ChatInfo.InChatMessagingLockdown() then
 		return ns.Wire.LOCKED
@@ -42,7 +48,7 @@ local function send(message, route, target)
 	if route == "CHANNEL" then
 		local number = GetChannelName(CHANNEL)
 		if not number or number == 0 then
-			return nil
+			return joining and ns.Wire.WAIT or nil
 		end
 		target = number
 	elseif route == "GUILD" then
@@ -71,26 +77,33 @@ local function everywhere(priority, message, key, except)
 	end
 end
 
--- What a player who catches up still gets from us. It would fill the queue and
--- be thrown away there, so it waits here and follows in small portions, one
--- player after the other. Records go before lists, so a board fills at once.
+-- What a player who catches up still gets from us, in small portions: all at once it
+-- would overflow the queue. Records go before lists, so a board fills at once.
 local MAX_WIRE, MAX_OWED = 24, 600
 local owed, owedTo, feeding = {}, {}, false
 
-local onlineSince
+local onlineSince, servedOut
 
 local function feed()
 	feeding = false
-	while wire.size < MAX_WIRE and owedTo[1] do
+	local waiting = {}
+	while #wire.queues[3] < MAX_WIRE and owedTo[1] do
 		local key = table.remove(owedTo, 1)
 		local debt = owed[key]
-		local job = table.remove(debt.records, 1) or table.remove(debt.lists, 1)
-		if job and onlineSince(debt.name, ONLINE) then
+		local online = onlineSince(debt.name, ONLINE)
+		if online and debt.records[1] and servedOut(key) then
+			-- Had their share for now; the rest follows later.
+			waiting[#waiting + 1] = key
+		elseif online and (debt.records[1] or debt.lists[1]) then
+			local job = table.remove(debt.records, 1) or table.remove(debt.lists, 1)
 			job()
 			owedTo[#owedTo + 1] = key
 		else
 			owed[key] = nil
 		end
+	end
+	for _, key in ipairs(waiting) do
+		owedTo[#owedTo + 1] = key
 	end
 	if owedTo[1] then
 		feeding = true
@@ -139,8 +152,18 @@ function Net:Publish(rec)
 	if not message then
 		return
 	end
-	local key = rec.id .. Ledger.RecordKey(rec)
+	local recordKey = Ledger.RecordKey(rec)
+	local key = rec.id .. recordKey
 	everywhere(1, message, key)
+	local judged = rec.t == "K" or rec.t == "L" or rec.t == "P" or rec.t == "C" and rec.off == 1
+	for _, wait in ipairs(judged and AGAIN or {}) do
+		Bus:After(wait, function()
+			local entry = Ledger.contracts[rec.id]
+			if entry and entry.records[recordKey] == rec then
+				everywhere(2, message, key)
+			end
+		end)
+	end
 	local view = Ledger:View(rec.id)
 	local names = {}
 	names[view.poster] = true
@@ -188,7 +211,51 @@ function Net:AskFaces(names)
 	everywhere(3, VERSION .. "Q" .. names)
 end
 
+-- What somebody with a part in a contract says about when things reached them.
+-- Ledger:Word says whose word counts for what.
+local function wordLines(id, asked)
+	local lines = {}
+	for _, word in ipairs(Ledger:MyWord(id, asked)) do
+		local line = VERSION .. "T;" .. id .. ";" .. word.t .. ";" .. Codec.Escape(word.about) .. ";" .. Codec.ToBase36(word.at) .. ";" .. word.place .. ";" .. (word.sure and 1 or 0)
+		if #line <= 255 then
+			lines[#lines + 1] = { line, id .. word.t .. Compat.Key(word.about) }
+		end
+	end
+	return lines
+end
+
+-- The poster tells everybody the order of the kills once it has settled, and a
+-- hunter which pledge they did not know of.
+local told, telling = {}, {}
+function Net:TellWord(id)
+	if telling[id] then
+		return
+	end
+	telling[id] = true
+	Bus:After(told[id] and 120 or 10, function()
+		telling[id] = nil
+		local lines, all = wordLines(id), {}
+		for i, line in ipairs(lines) do
+			all[i] = line[1]
+		end
+		local text = table.concat(all, "\n")
+		if text ~= "" and told[id] ~= text then
+			told[id] = text
+			local function say()
+				for _, line in ipairs(told[id] == text and lines or {}) do
+					everywhere(2, line[1], "word" .. line[2])
+				end
+			end
+			say()
+			Bus:After(180, say)
+		end
+	end)
+end
+
 -- Digests
+
+-- Says in a hello and in a list that we understand "D". 0.1.4 passes over it.
+local KNOWS_REST = "+"
 
 -- Written as one letter or digit each, so all of them fit one message.
 local function bucketOf(id)
@@ -213,19 +280,36 @@ local function digest(now)
 	return out
 end
 
+-- The first hello hashes every contract, so that is done before, a few a frame.
+local function warm(ids, from)
+	for i = from, math.min(from + 19, #ids) do
+		if Ledger.contracts[ids[i]] then
+			Ledger:Hash(ids[i])
+		end
+	end
+	if from + 20 <= #ids then
+		Bus:After(0, function()
+			warm(ids, from + 20)
+		end)
+	end
+end
+
 function Net:Hello(route, target)
-	wire:Push(2, VERSION .. "H;" .. table.concat(digest(Compat.Now()), ","), route, target, "hello")
+	wire:Push(2, VERSION .. "H;" .. table.concat(digest(Compat.Now()), ",") .. ";" .. KNOWS_REST, route, target, "hello")
 end
 
 -- Lists what we have in the buckets that differ. wantsBack asks for the same.
 -- "id.hash", or "id!hash" for our own, which is worth asking for in any case.
 local function sendList(name, buckets, wantsBack)
 	local now, wantedBuckets, items = Compat.Now(), {}, {}
+	local peer = heard[Compat.Key(name)]
+	peer.listed = {}
 	for b in buckets:gmatch(".") do
 		wantedBuckets[b] = true
 	end
 	for id, entry in pairs(Ledger.contracts) do
 		if wantedBuckets[bucketOf(id)] and Ledger:IsShared(id, now) then
+			peer.listed[id] = true
 			items[#items + 1] = id .. (Ledger.Same(entry.records.C.author, ns.me) and "!" or ".") .. Codec.ToBase36(Ledger:Hash(id))
 		end
 	end
@@ -235,7 +319,7 @@ local function sendList(name, buckets, wantsBack)
 			wire:Push(3, line, "WHISPER", name)
 		end)
 	end
-	local line = VERSION .. "K;" .. (wantsBack and "1" or "0") .. ";" .. buckets
+	local line = VERSION .. "K;" .. (wantsBack and "1" or "0") .. ";" .. buckets .. ";" .. KNOWS_REST
 	for _, item in ipairs(items) do
 		if #line + #item + 1 > 255 then
 			later(line)
@@ -248,6 +332,9 @@ end
 
 local ASK_BATCH, ASK_LIMIT, SERVE_LIMIT, RELAY_LIMIT, DOUBT_LIMIT, LIMIT_TIME = 20, 40, 400, 60, 100, 600
 local MAX_TRIES = 3000
+-- The last part of a question that is only about the other's own records. It is
+-- no id, so 0.1.4 passes over it and sends the whole contract.
+local OWN = "."
 
 -- Counts what we do for one player, so that nobody keeps us busy.
 local function within(peer, field, limit)
@@ -259,34 +346,151 @@ local function within(peer, field, limit)
 	return peer[field] <= limit
 end
 
--- Asks a player for contracts, many in one message.
-local function ask(name, id, wait)
+function servedOut(key)
+	local peer = heard[key]
+	return peer.served ~= nil and peer.served >= SERVE_LIMIT and GetTime() - peer.servedAt <= LIMIT_TIME
+end
+
+-- Asks a player for contracts, many in one message. own: only for what they
+-- wrote themselves, which is all it takes to confirm hearsay.
+local function ask(name, id, wait, own)
 	local key = Compat.Key(name)
-	if asked[key .. id] and GetTime() - asked[key .. id] < (wait or 60) then
-		return
+	local now, mark = GetTime(), key .. id .. (own and OWN or "")
+	for _, before in ipairs({ asked[key .. id] or false, asked[mark] or false }) do
+		if before and now - before < (wait or 60) then
+			return
+		end
 	end
 	-- Before it is noted, or a list of made-up bounties fills the memory.
 	if heard[key] and not within(heard[key], "wanted", ASK_LIMIT * ASK_BATCH) then
 		return
 	end
-	asked[key .. id] = GetTime()
-	local list = questions[key]
+	asked[mark] = now
+	local batch = own and key .. OWN or key
+	local list = questions[batch]
 	if list then
 		list[#list + 1] = id
 		return
 	end
 	list = { id }
-	questions[key] = list
+	questions[batch] = list
 	Bus:After(1, function()
-		questions[key] = nil
+		questions[batch] = nil
 		local peer = heard[key]
 		for from = 1, #list, ASK_BATCH do
 			if peer and not within(peer, "asks", ASK_LIMIT) then
 				return
 			end
-			wire:Push(2, VERSION .. "G;" .. table.concat(list, ";", from, math.min(#list, from + ASK_BATCH - 1)), "WHISPER", name)
+			wire:Push(2, VERSION .. "G;" .. table.concat(list, ";", from, math.min(#list, from + ASK_BATCH - 1)) .. (own and ";" .. OWN or ""), "WHISPER", name)
 		end
 	end)
+end
+
+-- What lists offered us. Several players offer nearly the same board, so a contract is
+-- fetched from one of them, and from the next when nothing comes.
+local WINDOW, REFILL, PATIENCE = 15, 5, 60
+local wishes, pumping = {}, false -- id = { offers, of, hash, at, got }
+
+local function hashOf(id)
+	return Ledger.contracts[id] and Codec.ToBase36(Ledger:Hash(id))
+end
+
+-- Four digits for each record we have, so that only the others are sent.
+local function shortSum(rec)
+	return ("000" .. Codec.ToBase36(Codec.Checksum(Codec.Encode(rec)) % Codec.FOUR_DIGITS)):sub(-4)
+end
+
+local function sumsOf(id)
+	local out = {}
+	for _, rec in pairs(Ledger.contracts[id].records) do
+		if #out < 40 then
+			out[#out + 1] = shortSum(rec)
+		end
+	end
+	return table.concat(out)
+end
+
+local function pump()
+	pumping = false
+	local now, load, rest = GetTime(), {}, {}
+	for id, wish in pairs(wishes) do
+		if wish.of then
+			local peer, mine = heard[wish.of], hashOf(id)
+			if mine == wish.hash or not peer or now - wish.at > 5 * PATIENCE or now - math.max(wish.at, not mine and peer.gaveAt or 0) > PATIENCE or wish.new and wish.got and now - wish.got > 5 then
+				wish.of = nil
+			elseif not mine then
+				load[wish.of] = (load[wish.of] or 0) + 1
+			end
+		end
+	end
+	-- Asked again only when most of it is here, so that one question holds many.
+	for key, n in pairs(load) do
+		load[key] = n > REFILL and WINDOW or n
+	end
+	for id, wish in pairs(wishes) do
+		if not wish.of then
+			local mine, best, left, full = hashOf(id), nil, {}, false
+			for _, offer in ipairs(wish.offers) do
+				if not offer.used and offer.hash ~= mine and onlineSince(offer.name, ONLINE) then
+					left[#left + 1] = offer
+					if not mine and (load[offer.key] or 0) >= WINDOW then
+						-- Busy. The next one may be free, and "own" is only their word.
+						full = true
+					elseif not best or offer.own or not best.own and (load[offer.key] or 0) < (load[best.key] or 0) then
+						best = offer
+					end
+				end
+			end
+			wish.offers = left
+			if not best and not full or now - wish.since > 1800 then
+				wishes[id] = nil
+			elseif best then
+				best.used = true
+				wish.of, wish.hash, wish.at, wish.got, wish.new = best.key, best.hash, now, nil, not mine
+				if mine and heard[best.key].knowsRest then
+					local part, lines = id .. ";" .. sumsOf(id), rest[best.name] or {}
+					rest[best.name] = lines
+					if lines[1] and #lines[#lines] + #part < 250 then
+						lines[#lines] = lines[#lines] .. ";" .. part
+					else
+						lines[#lines + 1] = part
+					end
+				else
+					load[best.key] = (load[best.key] or 0) + (mine and 0 or 1)
+					ask(best.name, id, 600)
+				end
+			end
+		end
+	end
+	for name, lines in pairs(rest) do
+		for _, line in ipairs(lines) do
+			if within(heard[Compat.Key(name)], "asks", ASK_LIMIT) then
+				wire:Push(2, VERSION .. "D;" .. line, "WHISPER", name)
+			end
+		end
+	end
+	if next(wishes) then
+		pumping = true
+		Bus:After(2, pump)
+	end
+end
+
+local function want(sender, id, hash, own)
+	local key, wish = Compat.Key(sender), wishes[id] or { offers = {}, since = GetTime() }
+	for _, offer in ipairs(wish.offers) do
+		if offer.key == key then
+			return -- one each, or one player could leave no room for the others
+		end
+	end
+	if #wish.offers >= 5 or not within(heard[key], "offers", ASK_LIMIT * ASK_BATCH) then
+		return
+	end
+	wishes[id] = wish
+	table.insert(wish.offers, { name = sender, key = key, hash = hash, own = own })
+	if not pumping then
+		pumping = true
+		Bus:After(1, pump)
+	end
 end
 
 -- A bounty somebody linked in chat. Only after a click of the player.
@@ -312,7 +516,7 @@ local function askLater(rec)
 		for _, one in ipairs(list) do
 			local entry = Ledger.contracts[one.id]
 			if entry and entry.records[Ledger.RecordKey(one)] == one then
-				ask(one.author, one.id, 600)
+				ask(one.author, one.id, 600, true)
 			end
 		end
 	end)
@@ -323,22 +527,33 @@ function Net:Verify(id)
 	local entry = Ledger.contracts[id]
 	for _, rec in pairs(entry and entry.records or {}) do
 		if not rec.direct and not Ledger.Same(rec.author, ns.me) then
-			ask(rec.author, id, 600)
+			ask(rec.author, id, 600, true)
 		end
 	end
 end
 
--- The same for everybody who is online, a few at a time.
+-- The same for everybody who is online, a few authors at a time, each with all
+-- there is to ask them.
 local function verifySome()
-	local n = 0
+	local now, chosen, n, words = GetTime(), {}, 0, 0
 	for id, entry in pairs(Ledger.contracts) do
-		for _, rec in pairs(entry.records) do
-			if n >= 20 then
-				return
+		for name in pairs(Ledger:WordWanted(id)) do
+			local tag = "word" .. Compat.Key(name) .. ";" .. id
+			if words < 20 and onlineSince(name, ONLINE) and (tries[tag] or 0) < 3 and not (asked[tag] and GetTime() - asked[tag] < 600) then
+				triesCount = triesCount + (tries[tag] and 0 or 1)
+				tries[tag], asked[tag] = (tries[tag] or 0) + 1, GetTime()
+				wire:Push(3, VERSION .. "W;" .. id, "WHISPER", name, tag)
+				words = words + 1
 			end
-			if not rec.direct and onlineSince(rec.author, ONLINE) and not (asked[Compat.Key(rec.author) .. id] and GetTime() - asked[Compat.Key(rec.author) .. id] < ONLINE) then
-				ask(rec.author, id)
-				n = n + 1
+		end
+		for _, rec in pairs(entry.records) do
+			if not rec.direct and onlineSince(rec.author, ONLINE) then
+				local key = Compat.Key(rec.author)
+				if (chosen[key] or n < 8) and now - (asked[key .. id .. OWN] or -ONLINE) >= ONLINE then
+					n = n + (chosen[key] and 0 or 1)
+					chosen[key] = true
+					ask(rec.author, id, nil, true)
+				end
 			end
 		end
 	end
@@ -421,12 +636,16 @@ function handlers.R(sender, route, parts)
 end
 
 function handlers.B(sender, route, parts)
+	local key, wish = Compat.Key(sender), wishes[parts[4]]
+	heard[key].gaveAt = GetTime()
+	if wish and wish.of == key then
+		wish.got = GetTime()
+	end
 	receive(sender, route, parts, false)
 end
 
--- Sightings and looks go on once, so that the guild hears the channel and the
--- other way round. Like records: after a wait, and not where somebody else was
--- faster. One for each name and minute, however often it is said.
+-- Passes sightings and looks on between channel, guild and group: once for each name
+-- and minute, after a wait, and not where somebody else was faster.
 local NOTES, NOTE_PAUSE = 60, 60
 local notes = {} -- op and name = { at, routes that have it }
 
@@ -472,13 +691,17 @@ function handlers.F(sender, route, parts)
 	end)
 end
 
-function handlers.Q(_, _, parts)
+function handlers.Q(_, route, parts)
 	table.remove(parts, 1)
+	if route ~= "WHISPER" then
+		ns.Faces:Heard(parts)
+	end
 	ns.Faces:Answer(parts)
 end
 
 function handlers.H(sender, route, parts)
 	local key = Compat.Key(sender)
+	heard[key].knowsRest = parts[3] == KNOWS_REST
 	if answered[key] and GetTime() - answered[key] < 600 then
 		return
 	end
@@ -542,12 +765,16 @@ local function roomFrom(peer, sender)
 	return room
 end
 
-function handlers.K(sender, _, parts)
+function handlers.K(sender, route, parts)
+	if route ~= "WHISPER" then
+		return
+	end
 	local wantsBack, buckets = parts[2] == "1", parts[3] or ""
 	if not buckets:find("^[0-9a-t]+$") or #buckets > BUCKETS then
 		return
 	end
 	local peer = heard[Compat.Key(sender)]
+	peer.knowsRest = peer.knowsRest or parts[4] == KNOWS_REST
 	local room = roomFrom(peer, sender)
 	for i = 4, #parts do
 		local id, own, hash = parts[i]:match("^(%w+)([.!])(%w+)$")
@@ -562,13 +789,16 @@ function handlers.K(sender, _, parts)
 					triesCount = 1
 				end
 			end
-			tries[tag] = (tries[tag] or 0) + 1
-			if tries[tag] <= 3 then
+			-- A question held back by the pause is no try.
+			local last = asked[Compat.Key(sender) .. id]
+			local paused = last and GetTime() - last < 600
+			tries[tag] = (tries[tag] or 0) + (paused and 0 or 1)
+			if not paused and tries[tag] <= 3 then
 				if not known and own == "." and not peer.expected[id] then
 					peer.expected[id] = true
 					room = room - 1
 				end
-				ask(sender, id, 600)
+				want(sender, id, hash, own == "!")
 			end
 		end
 	end
@@ -597,11 +827,22 @@ local function serveFaces(sender, list)
 	end
 end
 
-local function serve(sender, id)
+local function sendWord(sender, id)
+	for _, line in ipairs(wordLines(id, true)) do
+		if within(heard[Compat.Key(sender)], "served", SERVE_LIMIT) then
+			wire:Push(3, line[1], "WHISPER", sender, "word" .. line[2])
+		end
+	end
+end
+
+-- own: only what we wrote. has: short sums of the records they have.
+local function serve(sender, id, own, has)
 	local entry = Ledger.contracts[id]
 	local list = {}
 	for _, rec in pairs(entry and entry.records or {}) do
-		list[#list + 1] = rec
+		if (not own or Ledger.Same(rec.author, ns.me)) and not (has and has[shortSum(rec)]) then
+			list[#list + 1] = rec
+		end
 	end
 	table.sort(list, function(a, b)
 		if ORDER[a.t] ~= ORDER[b.t] then
@@ -618,15 +859,57 @@ local function serve(sender, id)
 			wire:Push(3, message, "WHISPER", sender, revKey(rec))
 		end
 	end
+	sendWord(sender, id)
 	serveFaces(sender, list)
 end
 
-function handlers.G(sender, _, parts)
+-- Somebody has all the records and only wants our word on them.
+function handlers.W(sender, route, parts)
+	if route == "WHISPER" and parts[2] and Ledger.contracts[parts[2]] then
+		sendWord(sender, parts[2])
+	end
+end
+
+function handlers.T(sender, _, parts)
+	local at, place = Codec.FromBase36(parts[5] or ""), (parts[6] or ""):match("^%d%d?$")
+	if #parts == 7 and at and place and within(heard[Compat.Key(sender)], "words", SERVE_LIMIT) then
+		Ledger:Word(sender, parts[2], parts[3], Codec.Unescape(parts[4]), at, tonumber(place), parts[7] == "1")
+	end
+end
+
+local strangers, STRANGER_LIMIT = {}, 60
+
+function handlers.G(sender, route, parts)
+	if route ~= "WHISPER" then
+		return -- said to all, it would have everybody send their board
+	end
+	local own, peer = parts[#parts] == OWN, heard[Compat.Key(sender)]
 	for i = 2, math.min(#parts, ASK_BATCH + 1) do
 		local id = parts[i]
-		if Ledger.contracts[id] then
+		-- Not from a list of ours: 0.1.4 asks like this about hearsay in our name, and
+		-- somebody can make all of them do it. So there is one limit for everybody.
+		local welcome = own or peer.knowsRest or peer.listed and peer.listed[id] or within(peer, "strange", 3) or within(strangers, "asked", STRANGER_LIMIT)
+		if welcome and Ledger.contracts[id] then
 			owe(sender, "records", function()
-				serve(sender, id)
+				serve(sender, id, own)
+			end, own and id .. OWN or id)
+		end
+	end
+end
+
+-- The same for contracts they have in part: id, sums, id, sums.
+function handlers.D(sender, route, parts)
+	if route ~= "WHISPER" then
+		return
+	end
+	for i = 2, math.min(#parts, 2 * ASK_BATCH), 2 do
+		local id, has = parts[i], {}
+		for sum in (parts[i + 1] or ""):gmatch("%w%w%w%w") do
+			has[sum] = true
+		end
+		if Ledger.contracts[id] and within(heard[Compat.Key(sender)], "parts", SERVE_LIMIT) then
+			owe(sender, "records", function()
+				serve(sender, id, false, has)
 			end, id)
 		end
 	end
@@ -718,19 +1001,21 @@ end
 
 -- The game reports a whisper to somebody offline up to two minutes later, as a
 -- line in the chat. The player did not write it, so they do not see it.
-local function hideOfflineErrors()
+local function offlineName(text)
 	local before, after = ERR_CHAT_PLAYER_NOT_FOUND_S:match("^(.*)%%s(.*)$")
-	if not before then
-		return
+	if not before or Compat.IsSecret(text) or type(text) ~= "string" then
+		return nil
 	end
+	if text:sub(1, #before) ~= before or #after > 0 and text:sub(-#after) ~= after then
+		return nil
+	end
+	return Compat.Key(text:sub(#before + 1, -#after - 1))
+end
+
+local function hideOfflineErrors()
 	ChatFrameUtil.AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, text)
-		if Compat.IsSecret(text) or type(text) ~= "string" then
-			return false
-		end
-		if text:sub(1, #before) ~= before or #after > 0 and text:sub(-#after) ~= after then
-			return false
-		end
-		local at = whispered[Compat.Key(text:sub(#before + 1, -#after - 1))]
+		local key = offlineName(text)
+		local at = key and whispered[key]
 		return at ~= nil and GetTime() - at < 300
 	end)
 end
@@ -739,6 +1024,7 @@ end
 local function joinChannel()
 	local attempts = 0
 	local function arrived()
+		joining = false
 		local number = GetChannelName(CHANNEL)
 		if not number or number == 0 then
 			return
@@ -791,18 +1077,42 @@ function Net:Start()
 	Bus:On("PUBLISH", function(rec)
 		self:Publish(rec)
 	end)
+	Bus:On("RECORD", function(rec)
+		if rec.t == "K" or rec.t == "L" or rec.t == "D" or rec.t == "P" then
+			self:TellWord(rec.id)
+		end
+	end)
 	hideOfflineErrors()
+	Bus:OnEvent("CHAT_MSG_SYSTEM", function(text)
+		local key = offlineName(text)
+		local peer = key and whispered[key] and heard[key]
+		-- The line comes up to two minutes late; they may be back by now.
+		if peer and GetTime() - peer.at > 100 then
+			peer.at = GetTime() - ONLINE
+		end
+	end)
 	joinChannel()
+	Bus:After(10, function()
+		local ids = {}
+		for id in pairs(Ledger.contracts) do
+			ids[#ids + 1] = id
+		end
+		warm(ids, 1)
+	end)
 	Bus:After(20 + math.random() * 10, function()
 		for _, route in ipairs({ "CHANNEL", "GUILD", "GROUP" }) do
 			self:Hello(route)
 		end
-		local n = 0
+		-- Whoever was heard last is the likeliest to be on.
+		local names = {}
 		for name in pairs(self.bridges) do
-			if n < 3 then
-				self:Hello("WHISPER", name)
-				n = n + 1
-			end
+			names[#names + 1] = name
+		end
+		table.sort(names, function(a, b)
+			return self.bridges[a] > self.bridges[b]
+		end)
+		for i = 1, math.min(3, #names) do
+			self:Hello("WHISPER", names[i])
 		end
 	end)
 	Bus:Every(900 + math.random(0, 120), function()
@@ -811,6 +1121,15 @@ function Net:Start()
 		cleanUp()
 	end)
 	Bus:Every(60, verifySome)
+	-- The join can fail and the channel can get lost. Not forever, or nobody could
+	-- leave it.
+	local again = 0
+	Bus:Every(300, function()
+		if again < 3 and (GetChannelName(CHANNEL) or 0) == 0 then
+			again = again + 1
+			joinChannel()
+		end
+	end)
 	Bus:Every(4 * 3600, function()
 		wipe(tries)
 		triesCount = 0

@@ -156,7 +156,7 @@ end
 
 -- The picture follows the name while it is typed.
 function Form:DrawHead()
-	local name = Compat.CleanName(frame.target:GetText())
+	local name = Compat.TypedName(frame.target:GetText())
 	local face = Faces:Show(name)
 	local text = name == "" and L["Target an enemy, type a name, or pick somebody you met."] or not face and L["Not seen yet. The picture comes once somebody sees them."] or nil
 	frame.sheet:Draw(self.id and L["ADD GOLD"] or L["POST A BOUNTY"], name, face, text)
@@ -209,7 +209,7 @@ function Form:Submit()
 		id = self.id
 		ok, why = Contracts:AddGold(id, copper)
 	else
-		local target = Compat.CleanName(frame.target:GetText())
+		local target = Compat.TypedName(frame.target:GetText())
 		local name, guid = currentEnemy()
 		local ghash = guid and name and Ledger.Same(name, target) and Compat.GuidHash(guid) or ""
 		local cond = (frame.solo:GetChecked() and Ledger.COND_SOLO or 0) + (frame.world:GetChecked() and Ledger.COND_WORLD or 0)

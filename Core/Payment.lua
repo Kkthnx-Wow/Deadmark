@@ -12,9 +12,22 @@ ns.Payment = Payment
 
 local SUBJECT = "Deadmark "
 
--- Books an amount on what is due between us and somebody, oldest first.
+-- Books an amount on what is due between us and somebody: on the debt of exactly
+-- that size, else oldest first.
 local function settle(toMe, partner, copper, via)
-	for _, debt in ipairs(Contracts:Debts(toMe, partner)) do
+	local debts = Contracts:Debts(toMe, partner)
+	local function rank(debt)
+		local exact = debt.amount == copper
+		return debt.sure and (exact and 1 or 3) or exact and 2 or 4
+	end
+	local order = {}
+	for i, debt in ipairs(debts) do
+		order[debt] = rank(debt) * 10000 + i
+	end
+	table.sort(debts, function(a, b)
+		return order[a] < order[b]
+	end)
+	for _, debt in ipairs(debts) do
 		if debt.sure and debt.amount <= copper then
 			local ok
 			if toMe then
@@ -74,7 +87,7 @@ local function startTrade()
 	if trade.partner then
 		local owed = 0
 		for _, debt in ipairs(Contracts:Debts(false, trade.partner)) do
-			owed = owed + (debt.sure and debt.amount or 0)
+			owed = owed + (debt.sure and not debt.settled and debt.amount or 0)
 		end
 		if owed > 0 then
 			Bus:Emit("NEWS", "youOwe", nil, owed, trade.partner)
@@ -104,9 +117,8 @@ end
 
 local outgoing, incoming, letter
 
--- Names one kill: the contract, and four characters worked out from who
--- killed whom and when. Both sides get the same without sending it. It shows
--- which kill is meant, it does not prove one: anybody can work it out.
+-- Names one kill: the contract, and four characters that both sides work out from who
+-- killed whom and when. It is no proof, because anybody can work it out.
 function Payment.Code(view, kill)
 	local rec = (kill or view.kill).rec
 	local sum = Codec.Checksum(table.concat({ view.id, Compat.Key(rec.author), Compat.Key(view.target), rec.at }, ";"))
@@ -294,9 +306,8 @@ function Payment:Start()
 		if not trade then
 			return
 		end
-		-- The game may set the gold to zero before it says "complete", so what
-		-- both agreed to is kept. From the first yes on, as the second may end the
-		-- trade without another event; any change takes both back.
+		-- The game may set the gold to zero before it says "complete", so the sums are kept
+		-- from the first yes on. Any change takes them back.
 		if mine == 1 or theirs == 1 then
 			trade.final = { trade.mine, trade.theirs }
 			trade.sale = hasItems(GetTradePlayerItemInfo) or hasItems(GetTradeTargetItemInfo)

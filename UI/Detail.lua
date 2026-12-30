@@ -288,7 +288,7 @@ local function contractFacts(view)
 	end
 	for i = 1, math.min(#(view.rivals or {}), 2) do
 		local kill = view.rivals[i]
-		add(i == 1 and L["Also reported by"] or " ", ("%s, %s"):format(kill.rec.author, ns.Proof.GradeText(kill.grade)))
+		add(i == 1 and (view.kill and L["Also reported by"] or L["Reported by"]) or " ", ("%s, %s"):format(kill.rec.author, ns.Proof.GradeText(kill.grade)))
 	end
 	for i = 1, math.min(#view.disputes, 2) do
 		local rec = view.disputes[i]
@@ -390,14 +390,17 @@ local function contractActions(view)
 		if #Contracts:Payable(view) == 0 then
 			return
 		end
-		add(L["Fill in mail"], function(button)
-			pickHunter(view, button, function(hunter)
-				-- Measured on Forever: mail goes by first name only.
-				UI.Confirm(L["The game delivers mail by first name only. If somebody else has the same first name as %s, they get the gold, and it does not come back. A trade is safer. Fill in the mail?"]:format(hunter), function()
-					try(L["The mail is filled in. Check it and press Send."], ns.Payment:PrepareMail(id, hunter))
+		-- Not once the hunter has confirmed: it would be paid twice.
+		if not role.payer.settled then
+			add(L["Fill in mail"], function(button)
+				pickHunter(view, button, function(hunter)
+					-- Measured on Forever: mail goes by first name only.
+					UI.Confirm(L["The game delivers mail by first name only. If somebody else has the same first name as %s, they get the gold, and it does not come back. A trade is safer. Fill in the mail?"]:format(hunter), function()
+						try(L["The mail is filled in. Check it and press Send."], ns.Payment:PrepareMail(id, hunter))
+					end)
 				end)
 			end)
-		end)
+		end
 		add(L["I have paid"], function(button)
 			pickHunter(view, button, function(hunter)
 				UI.Confirm(L["Did you pay %s %s? The hunter has to confirm it."]:format(hunter, UI.Money(role.payer.owes)), function()
@@ -409,6 +412,9 @@ local function contractActions(view)
 	if view.active or view.huntable and role.holdsClaim and not role.killed then
 		if role.holdsClaim then
 			local function renew()
+				if not view.active then
+					return
+				end
 				add(L["Renew claim"], function()
 					try(L["Claim renewed."], Contracts:Claim(id))
 				end)
@@ -431,12 +437,12 @@ local function contractActions(view)
 			if not ending then
 				renew()
 			end
-		elseif not role.payer and not view.claim then
+		elseif not role.payer and not view.claim and not Contracts.IsMe(view.target) then
 			add(L["Claim the hunt"], function()
 				try(L["The hunt is yours for two hours."], Contracts:Claim(id))
 			end)
 		end
-		if not role.holdsClaim then
+		if not role.holdsClaim and not role.killed and not Contracts.IsMe(view.target) then
 			add(role.payer and L["Add gold"] or L["Pledge gold"], function()
 				show(id, nil, true)
 				UI.Form:Add(view)
@@ -448,7 +454,7 @@ local function contractActions(view)
 					try(nil, Contracts:Cancel(id))
 				end)
 			end, true)
-		elseif role.payer and not view.claim then
+		elseif role.payer and not view.claim and not view.rivals then
 			add(L["Take back pledge"], function()
 				UI.Confirm(L["Take back your pledge of %s?"]:format(UI.Money(role.payer.owes)), function()
 					try(nil, Contracts:Unpledge(id))
@@ -485,7 +491,7 @@ local function contractActions(view)
 	for _, rec in ipairs(view.disputes) do
 		if Contracts.IsMe(rec.author) then
 			add(L["Withdraw dispute"], function()
-				try(nil, Contracts:WithdrawDispute(id))
+				try(nil, Contracts:WithdrawDispute(id, rec.about))
 			end)
 		end
 	end
@@ -497,13 +503,21 @@ local function contractActions(view)
 	return out
 end
 
--- Why a player cannot hunt this one.
+-- Why a player cannot hunt or pay for this one.
 local function contractHint(view)
-	if not view.active then
-		return nil
-	end
 	local role = Contracts:Role(view)
-	if role.payer then
+	if view.closed then
+		-- Others who heard of the kill in time still wait for this payment.
+		return view.state == "cancelled" and #Contracts:Payable(view) > 0 and L["Killed before you cancelled. You can still pay for it."] or nil
+	elseif view.rivals and role.payer and not role.poster then
+		return L["Pay once the poster has picked the hunter."]
+	elseif role.kill and role.kill ~= view.kill then
+		return role.kill.rejected and L["The poster turned your kill down."] or L["Your kill counts only if %s pays for it."]:format(view.poster)
+	elseif not view.active then
+		return nil
+	elseif Contracts.IsMe(view.target) then
+		return L["This bounty is on you."]
+	elseif role.payer then
 		return L["Payers cannot hunt their own bounty."]
 	elseif view.claim and not role.holdsClaim then
 		return L["%s hunts this one for %s more."]:format(view.claim.author, UI.Duration(view.claim.ends - Compat.Now()))
@@ -653,7 +667,13 @@ function Detail:Refresh()
 		local target = contract and contract.target
 		draw({ head = L["LOST?"], name = target or L["Unknown"], face = target and Faces:Show(target), hint = L["Other players say you did this, but your game does not know it. That happens after a crash. Restore it only if it is true."], facts = facts, actions = {
 			{ L["Restore"], function()
+				local _, rec = next(lost)
+				local from = rec.from
 				Ledger:Restore(id, Compat.Now())
+				if from then
+					-- What others wrote came while we did not have the bounty.
+					ns.Net:Fetch(from, id)
+				end
 				ns.Net:Hello("CHANNEL")
 				UI:Refresh()
 			end },

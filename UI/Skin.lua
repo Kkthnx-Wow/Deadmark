@@ -323,16 +323,14 @@ function UI.Picture(parent, size)
 	return pic
 end
 
--- A small list to choose from. Our own, because opening one of the game's menus
--- from an addon has crashed this client. options: { { value, text, face }, },
--- the face only where players are listed.
+-- Our own list, because opening one of the game's menus has crashed this client.
+-- options: { { value, text, face }, }, the face only where players are listed.
 local flyout
 local hooked = {}
 local CHOICE = 24
 
--- The key that closed the list was for us alone; the next one is not. When a
--- fight starts in that very moment, this has to wait for its end, and until
--- then the list stays shut: open, it would keep every key from the game.
+-- Gives the keys back to the game after the one that closed the list. In a fight that
+-- has to wait, and the list stays shut until then: open, it would keep every key.
 local function giveKeysBack()
 	if flyout.keepsKeys and not InCombatLockdown() then
 		flyout:SetPropagateKeyboardInput(true)
@@ -354,9 +352,8 @@ local function buildFlyout()
 	art:SetPoint("BOTTOMRIGHT", 10, -13)
 	flyout:EnableMouse(true)
 	flyout:Hide()
-	-- Escape closes the list and leaves the board open. The game's own list of
-	-- windows would close both. In combat the key cannot be kept from the game,
-	-- so there the list goes together with the board.
+	-- Escape closes only the list, where the game's own list of windows would close the
+	-- board too. In combat the key cannot be kept from the game, so both close.
 	flyout:SetScript("OnShow", function(self)
 		if not InCombatLockdown() then
 			self:EnableKeyboard(true)

@@ -156,6 +156,16 @@ function Faces:AskMissing()
 	end
 end
 
+-- Somebody else asks for names we miss too. The answer goes to everybody.
+function Faces:Heard(names)
+	for i = 1, math.min(#names, NAMES) do
+		local key = Compat.Key(Codec.Unescape(names[i]))
+		if not faces[key] and Ledger:Wanted().names[key] then
+			asked[key] = { at = GetTime(), times = asked[key] and asked[key].times + 1 or 1 }
+		end
+	end
+end
+
 -- What we saw ourselves is ours to share or not.
 function Faces.MayShare(face)
 	return face.rank ~= SEEN or Ledger.Same(face.name, ns.me) or ns.settings:Get("shareSightings")
@@ -333,6 +343,11 @@ function Faces:Start()
 	Bus:OnEvent("UNIT_NAME_UPDATE", function(unit)
 		if Compat.IsPlate(unit) then
 			self:Look(unit)
+		end
+	end)
+	Bus:OnEvent("PLAYER_GUILD_UPDATE", function(unit)
+		if not Compat.IsSecret(unit) and unit == "player" then
+			self:Myself()
 		end
 	end)
 	Bus:OnEvent("PLAYER_LEVEL_UP", function()

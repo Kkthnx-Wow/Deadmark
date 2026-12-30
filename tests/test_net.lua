@@ -225,3 +225,108 @@ do
 	for _ = 1, 3 do a.ns.Faces:AskMissing() end
 	eq(table.concat(asked, ","), "10,10,3")
 end
+
+-- What one player sends, by the letter of the message.
+local function countFrom(x)
+	local sent, real = {}, x.G.C_ChatInfo.SendAddonMessage
+	x.G.C_ChatInfo.SendAddonMessage = function(prefix, message, route, target)
+		local op = message:sub(2, 2)
+		sent[op], sent.all = (sent[op] or 0) + 1, (sent.all or 0) + 1
+		return real(prefix, message, route, target)
+	end
+	return sent
+end
+local function people(w, n)
+	local all = {}
+	for i = 1, n do
+		all[i] = w:client("Pl " .. string.char(64 + math.ceil(i / 20)) .. string.char(97 + (i - 1) % 20))
+		all[i].load(nil)
+	end
+	w:advance(60)
+	return all
+end
+local function letters(i) return string.char(97 + math.floor(i / 26), 97 + i % 26) end
+local function fill(w, clients, n)
+	local now = math.floor(w.now)
+	for i = 1, n do
+		for _, x in ipairs(clients) do
+			local author = "Auth " .. letters(i)
+			assert(x.ns.Ledger:Accept({ t = "C", id = x.ns.Ledger.MakeId(author, now), author = author, rev = 1, ts = now, target = "Prey " .. letters(i), reward = GOLD, created = now, expires = now + 86400, cond = 0, note = "", off = 0, ghash = "" }, true, now) == "new")
+		end
+	end
+end
+
+-- A question or a list said to all does not have everybody send their board.
+do
+	local w = h.world()
+	local all = people(w, 20)
+	fill(w, all, 20)
+	w:advance(1200)
+	local ids = {}
+	for id in pairs(all[1].ns.Ledger.contracts) do ids[#ids + 1] = id end
+	local sent = countFrom(all[1])
+	w:deliver(all[20], "Deadmark", "1G;" .. table.concat(ids, ";"), "CHANNEL")
+	w:deliver(all[20], "Deadmark", "1K;1;0123456789abcdefghijklmnopqrst;zzz1!1", "CHANNEL")
+	w:deliver(all[20], "Deadmark", "1D;" .. table.concat(ids, ";;"), "CHANNEL")
+	w:advance(60)
+	eq(sent.B, nil) eq(sent.K, nil) eq(sent.G, nil)
+end
+
+-- Forged pledges in one player's name do not keep that player busy.
+do
+	local w = h.world()
+	local all = people(w, 40)
+	fill(w, all, 40)
+	w:advance(1300)
+	local victim, evil = all[40], all[39]
+	local sent = countFrom(victim)
+	for id in pairs(evil.ns.Ledger.contracts) do
+		w:deliver(evil, "Deadmark", "1R;1;" .. evil.ns.Codec.Encode({ t = "P", id = id, author = victim.name, amount = 1, off = 0, rev = 1, ts = math.floor(w.now) }), "CHANNEL")
+		w:advance(1)
+	end
+	w:advance(1800)
+	assert((sent.all or 0) < 150, "the victim sent " .. (sent.all or 0))
+	for _, x in ipairs(all) do x.check() end
+end
+
+-- Only the missing record of a known contract travels, and a question from
+-- 0.1.4, which has no mark, still gets all of it.
+do
+	local w = h.world()
+	local all = people(w, 3)
+	local a, b, c = all[1], all[2], all[3]
+	fill(w, { a, b }, 1)
+	c.online = false
+	local id, now = first(a.ns), math.floor(w.now)
+	for i = 1, 11 do
+		for _, x in ipairs(i < 11 and { a, b } or { a }) do
+			assert(x.ns.Ledger:Accept({ t = "P", id = id, author = "Pay " .. letters(i), amount = GOLD, off = 0, rev = 1, ts = now }, true, now) == "new")
+		end
+	end
+	local sent = countFrom(a)
+	w:advance(1300)
+	eq(count(b.ns.Ledger.contracts[id].records), 12)
+	eq(sent.B, 1)
+	w:deliver(b, "Deadmark", "1G;" .. id, "WHISPER", a.name)
+	w:advance(60)
+	eq(sent.B, 13)
+	a.check() b.check()
+end
+
+-- Who offers everything and sends nothing only costs a newcomer some time.
+do
+	local w = h.world()
+	local all = people(w, 4)
+	fill(w, all, 60)
+	w:advance(60)
+	local evil = all[4]
+	local real = evil.G.C_ChatInfo.SendAddonMessage
+	evil.G.C_ChatInfo.SendAddonMessage = function(prefix, message, route, target)
+		return message:find("^1[BR]") and 0 or real(prefix, message, route, target)
+	end
+	local new = w:client("New Comer")
+	new.load(nil)
+	w:advance(400)
+	eq(count(new.ns.Ledger.contracts), 60)
+	new.check()
+end

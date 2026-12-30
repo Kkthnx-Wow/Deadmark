@@ -112,15 +112,15 @@ function M.install(c, G)
 	function methods:SetDataProvider(p)
 		self.provider = p
 		-- Shows every row, as a very tall list would.
-		self.rows, self.children = {}, {}
+		self.drawnRows, self.children = {}, {}
 		for i, data in ipairs(p.list) do
 			local row = object("Button", nil, self)
 			row.index = i
-			self.rows[i] = row
+			self.drawnRows[i] = row
 			self.view.init(row, data)
 		end
 	end
-	function methods:ForEachFrame(fn) for i, row in ipairs(self.rows or {}) do fn(row, self.provider.list[i]) end end
+	function methods:ForEachFrame(fn) for i, row in ipairs(self.drawnRows or {}) do fn(row, self.provider.list[i]) end end
 	-- The game's own menus crashed the client, so no code may open one.
 	function methods:SetupMenu()
 		error("the game's menus are off limits")
@@ -224,7 +224,7 @@ function M.install(c, G)
 	G.AlertFrame = {
 		AreAlertsEnabled = function() return not c.alertsOff end,
 		AddQueuedAlertFrameSubSystem = function(_, _, setUp)
-			return { AddAlert = function(_, ...) if c.alertsOff then return end c.toasts = (c.toasts or 0) + 1 local f = object("Button") f.Dead, f.Paid = false, false setUp(f, ...) end }
+			return { AddAlert = function(_, ...) if c.alertsOff then return end c.toasts = (c.toasts or 0) + 1 c.toastSaid = select(2, ...) local f = object("Button") f.Dead, f.Paid = false, false setUp(f, ...) end }
 		end,
 	}
 	G.TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) c.tooltip = fn end }

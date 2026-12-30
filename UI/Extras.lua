@@ -193,9 +193,8 @@ local function addToTooltip(tooltip)
 	tooltip:AddLine(L["Wanted: %s"]:format(UI.Money(Ledger:RewardOf(ids))), 1, 0.45, 0.32)
 end
 
--- The game's right-click menu of an enemy. Lines may only be added to a menu the
--- game opens; opening one from here crashed this client. In this order: the game's
--- target frame, unit frames of addons, the focus frame.
+-- Only adds lines to menus the game opens; opening one from here crashed this client.
+-- In this order: the game's target frame, unit frames of addons, the focus frame.
 local MENUS = { "ENEMY_PLAYER", "PLAYER", "FOCUS" }
 
 local function addToMenu(root, context)
@@ -330,7 +329,7 @@ end)
 commands.options = UI.OpenOptions
 
 function commands.ignore(rest)
-	local name = Compat.CleanName(rest)
+	local name = Compat.TypedName(rest)
 	if name == "" then
 		local names = {}
 		for _, ignored in pairs(Ledger.ignored) do
@@ -343,13 +342,16 @@ function commands.ignore(rest)
 	if Contracts.IsMe(name) then
 		say(L["You cannot ignore yourself."])
 		return
+	elseif Contracts.IsHalf(name) then
+		say(L["Enter the full name of a player."])
+		return
 	end
 	Ledger:SetIgnored(name, true)
 	say(L["%s is ignored. /deadmark unignore %s brings them back."]:format(name, name))
 end
 
 function commands.unignore(rest)
-	local name = Compat.CleanName(rest)
+	local name = Compat.TypedName(rest)
 	if not Ledger.ignored[Compat.Key(name)] then
 		commands.ignore("")
 		return

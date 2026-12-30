@@ -20,9 +20,8 @@ end
 -- The choices of the slider in the options, in its order.
 local SIDES = { "AUTO", "ABOVE", "RIGHT", "BELOW", "LEFT" }
 
--- Interfaces built on oUF, and Plater, keep their own frame in plate.unitFrame,
--- Threat Plates in TPFrame. They stack names and auras above the bar, where the
--- mark would cover them.
+-- oUF interfaces and Plater keep their frame in plate.unitFrame, Threat Plates in
+-- TPFrame. They stack names and auras above the bar, so the mark goes beside it.
 local function sideOf(plate)
 	local side = SIDES[ns.settings:Get("plateSide")] or "AUTO"
 	if side == "AUTO" then

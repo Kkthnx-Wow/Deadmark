@@ -14,12 +14,12 @@ local BURST, REFILL, MAX_QUEUE = 8, 1.1, 400
 -- Results of the game, Enum.SendAddonMessageResult.
 local THROTTLED = { [3] = true, [8] = true } -- the prefix, the channel
 local LOCKED = 11
-Wire.LOCKED = LOCKED
+Wire.LOCKED, Wire.WAIT = LOCKED, 8
 
 -- send(message, route, target) returns the game's result code, or nil when the
 -- route is gone.
 function Wire.New(send)
-	return setmetatable({ send = send, queues = { {}, {}, {} }, waiting = {}, tokens = BURST, last = GetTime(), size = 0 }, Wire)
+	return setmetatable({ send = send, queues = { {}, {}, {} }, waiting = {}, held = {}, tokens = BURST, last = GetTime(), size = 0 }, Wire)
 end
 
 -- key: a newer message with the same key and route replaces one still waiting.
@@ -66,10 +66,13 @@ function Wire:Wake(delay)
 	end)
 end
 
-function Wire:Next()
+-- The first message whose route is not held.
+function Wire:Next(now)
 	for i = 1, 3 do
-		if self.queues[i][1] then
-			return self.queues[i]
+		for at, item in ipairs(self.queues[i]) do
+			if (self.held[item.route] or 0) <= now then
+				return self.queues[i], at
+			end
 		end
 	end
 end
@@ -79,11 +82,11 @@ function Wire:Drain()
 	self.tokens = math.min(BURST, self.tokens + (now - self.last) / REFILL)
 	self.last = now
 	while self.tokens >= 1 do
-		local queue = self:Next()
+		local queue, at = self:Next(now)
 		if not queue then
-			return
+			break
 		end
-		local item = queue[1]
+		local item = queue[at]
 		local ok, result = pcall(self.send, item.message, item.route, item.target)
 		if not ok then
 			-- Dropped, or it would hold up everything behind it.
@@ -91,21 +94,22 @@ function Wire:Drain()
 			result = nil
 		end
 		if THROTTLED[result] then
-			self.tokens = 0
-			return self:Wake(3)
+			-- Only this route waits, the others may still be free.
+			self.held[item.route] = now + 3
 		elseif result == LOCKED then
 			return self:Wake(10)
-		end
-		table.remove(queue, 1)
-		if item.slot then
-			self.waiting[item.slot] = nil
-		end
-		self.size = self.size - 1
-		if result ~= nil then
-			self.tokens = self.tokens - 1
+		else
+			table.remove(queue, at)
+			if item.slot then
+				self.waiting[item.slot] = nil
+			end
+			self.size = self.size - 1
+			if result ~= nil then
+				self.tokens = self.tokens - 1
+			end
 		end
 	end
-	if self:Next() then
+	if self.size > 0 then
 		self:Wake(REFILL)
 	end
 end

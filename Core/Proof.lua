@@ -30,14 +30,18 @@ local function submit(ids)
 	for _, id in ipairs({ unpack(ids) }) do
 		local view = Ledger:View(id)
 		local role = Contracts:Role(view)
-		-- One kill of ours is enough, unless the poster turned it down.
-		if view.huntable and not role.payer and not (role.kill and not role.kill.rejected) then
+		-- One kill of ours is enough, unless it does not count.
+		if view.huntable and not role.payer and (not role.kill or role.kill.rejected or role.again) then
 			if not Ledger.Meets(view.contract.cond, have) then
 				Bus:Emit("NEWS", "misses", view)
 			elseif Contracts:SubmitKill(id, Ledger.RECORDED, at, have, map, x, y) then
 				local now = Ledger:View(id)
 				local first = now.kill and Contracts.IsMe(now.hunter)
-				Bus:Emit("NEWS", first and "myKill" or view.claim and not role.holdsClaim and "taken" or "second", now)
+				local kind = first and "myKill" or view.claim and not role.holdsClaim and "taken" or now.hunter and "second"
+				-- None when the poster turned down all kills of ours.
+				if kind then
+					Bus:Emit("NEWS", kind, now)
+				end
 			end
 		end
 	end

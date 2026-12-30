@@ -22,6 +22,15 @@ function Compat.CleanName(text)
 	return text
 end
 
+-- A name the player typed, with capitals as the game writes them: Key leaves
+-- accented letters alone, so a small one would match nobody.
+function Compat.TypedName(text)
+	text = (" " .. Compat.CleanName(text)):gsub(" \195([\160-\182\184-\190])", function(letter)
+		return " \195" .. string.char(letter:byte() - 32)
+	end)
+	return text:sub(2)
+end
+
 -- For comparing. Capitals of accented letters stay as they are; names from the
 -- game always come in the same spelling, only typed ones could differ.
 function Compat.Key(name)
@@ -176,9 +185,8 @@ function Compat.MapName(map)
 	return info and info.name
 end
 
--- A short stand-in for a GUID: enough to recognise a player on sight. The GUID
--- itself holds the server the player is on, which the game hides on purpose, so
--- it never leaves this computer.
+-- Enough to recognise a player on sight. The GUID itself never leaves this computer:
+-- it holds the server the player is on, which the game hides on purpose.
 function Compat.GuidHash(guid)
 	return ns.Codec.ToBase36(ns.Codec.Checksum(guid))
 end

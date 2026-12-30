@@ -143,7 +143,7 @@ function UI:Refresh()
 	-- Why a page is empty, and whether that is for want of something typed.
 	local page = self.pages[self.page]
 	local empty, searching = page:Refresh()
-	window.about:SetText(page.about and not empty and #page.box.rows <= SHORT and page.about or "")
+	window.about:SetText(page.about and not empty and page.count <= SHORT and page.about or "")
 	window.scraps:SetShown(empty ~= nil and not searching)
 	window.empty:SetText(empty or "")
 	local bounties, copper = 0, 0
