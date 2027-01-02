@@ -10,6 +10,16 @@ UI.Form = Form
 
 local frame
 
+-- What is filled in, kept while the player looks at something else. "auto" is the name
+-- that we put in, which is no reason to keep it.
+local draft
+
+local function keepDraft()
+	if Form.open and not Form.id then
+		draft = { name = frame.target:GetText(), auto = Form.auto, copper = MoneyInputFrame_GetCopper(frame.money) }
+	end
+end
+
 local PAD, WIDE = UI.PAD, UI.WIDE
 
 local TIMES = { { 12, L["12 hours"] }, { 24, L["1 day"] }, { 48, L["2 days"] }, { 72, L["3 days"] } }
@@ -135,6 +145,17 @@ function Form:Build(parent)
 	frame.note = input(frame.noteLabel)
 	-- The limit counts the closing byte of the string too.
 	frame.note:SetMaxBytes(Ledger.NOTE_BYTES + 1)
+	frame.target:SetScript("OnTabPressed", function()
+		(IsShiftKeyDown() and frame.note or frame.money.gold):SetFocus()
+	end)
+	frame.note:SetScript("OnTabPressed", function()
+		(IsShiftKeyDown() and frame.money.copper or frame.target):SetFocus()
+	end)
+	for _, part in ipairs({ "gold", "silver", "copper" }) do
+		frame.money[part]:HookScript("OnTextChanged", function()
+			self:DrawPurse()
+		end)
+	end
 
 	frame.promise = UI.Text(frame, "QuestFontNormalSmall", UI.FADED)
 	frame.promise:SetPoint("BOTTOMLEFT", PAD, 72)
@@ -149,6 +170,9 @@ function Form:Build(parent)
 	end, true)
 	frame.go:SetPoint("BOTTOMLEFT", PAD, 30)
 	local back = UI.Button(frame, CANCEL, 96, function()
+		if not self.id then
+			self.open, draft = nil, nil
+		end
 		UI.Detail:CloseForm(self.id)
 	end, true)
 	back:SetPoint("LEFT", frame.go, "RIGHT", 8, 0)
@@ -159,7 +183,22 @@ function Form:DrawHead()
 	local name = Compat.TypedName(frame.target:GetText())
 	local face = Faces:Show(name)
 	local text = name == "" and L["Target an enemy, type a name, or pick somebody you met."] or not face and L["Not seen yet. The picture comes once somebody sees them."] or nil
+	if not self.id and Contracts:OwnBountyOn(name) then
+		text = L["You already have a bounty on this player. Add gold to that one."]
+	end
 	frame.sheet:Draw(self.id and L["ADD GOLD"] or L["POST A BOUNTY"], name, face, text)
+end
+
+-- A promise of gold that is not there is allowed, but the player should know.
+function Form:DrawPurse()
+	local carried = GetMoney()
+	if MoneyInputFrame_GetCopper(frame.money) > carried then
+		frame.problem:SetText(L["You carry %s right now."]:format(UI.Money(carried)))
+		frame.poor = true
+	elseif frame.poor then
+		frame.problem:SetText("")
+		frame.poor = nil
+	end
 end
 
 function Form:SetShown(shown)
@@ -174,6 +213,8 @@ local function setMode(self, id)
 	frame.met:SetEnabled(anybody())
 	frame.problem:SetText("")
 	MoneyInputFrame_ResetMoney(frame.money)
+	MoneyInputFrame_SetPreviousFocus(frame.money, not id and frame.target or nil)
+	MoneyInputFrame_SetNextFocus(frame.money, not id and frame.note or nil)
 end
 
 -- The enemy the player has targeted, if any.
@@ -184,17 +225,38 @@ local function currentEnemy()
 end
 
 function Form:Post(target)
+	keepDraft()
+	local kept = draft
+	local typed = kept and Compat.TypedName(kept.name) or ""
+	local ours = kept and typed == (kept.auto or "")
+	local filled = kept and (kept.copper > 0 or frame.note:GetText() ~= "" or frame.solo:GetChecked() or frame.world:GetChecked())
+	-- The name of an old target gives way to whoever is targeted now. One the player
+	-- asked for stays, once there is more than the name.
+	local wanted = target or ours and not (filled and self.chosen) and currentEnemy() or nil
+	local other = wanted and typed ~= "" and not Ledger.Same(typed, wanted)
+	if other or ours and not filled then
+		kept = nil
+	end
+	local name = wanted or kept and typed ~= "" and kept.name or currentEnemy() or ""
 	setMode(self, nil)
+	self.open = true
+	self.chosen = target ~= nil or kept ~= nil and self.chosen
+	self.auto = kept and typed ~= "" and kept.auto or Compat.TypedName(name)
 	frame.go:SetText(L["Post bounty"])
 	frame.moneyLabel:SetText(L["Reward, up to %d gold"]:format(Ledger.MAX_REWARD / 10000))
-	frame.target:SetText(target or currentEnemy() or "")
+	frame.target:SetText(name)
 	self:DrawHead()
+	if kept then
+		MoneyInputFrame_SetCopper(frame.money, kept.copper)
+		return
+	end
 	frame.note:SetText("")
 	frame.solo:SetChecked(false)
 	frame.world:SetChecked(false)
 end
 
 function Form:Add(view)
+	keepDraft()
 	setMode(self, view.id)
 	frame.go:SetText(L["Add gold"])
 	frame.target:SetText(view.target)
@@ -217,7 +279,11 @@ function Form:Submit()
 	end
 	if not ok then
 		frame.problem:SetText(why)
+		frame.poor = nil
 		return
+	end
+	if not self.id then
+		self.open, draft = nil, nil
 	end
 	UI.PlaySound(SOUNDKIT.IG_BACKPACK_COIN_OK)
 	UI.Detail:CloseForm(id)

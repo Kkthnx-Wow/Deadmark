@@ -23,11 +23,11 @@ function Compat.CleanName(text)
 end
 
 -- A name the player typed, with capitals as the game writes them: Key leaves
--- accented letters alone, so a small one would match nobody.
+-- accented letters alone, so a small one would match nobody. Everybody reads it, too.
 function Compat.TypedName(text)
 	text = (" " .. Compat.CleanName(text)):gsub(" \195([\160-\182\184-\190])", function(letter)
 		return " \195" .. string.char(letter:byte() - 32)
-	end)
+	end):gsub(" %l", string.upper)
 	return text:sub(2)
 end
 
@@ -127,6 +127,22 @@ function Compat.IsEnemyPlayer(unit)
 	return mine ~= theirs
 end
 
+-- The full name from what GetPlayerInfoByGUID tells. When that is the first name only,
+-- a unit on screen knows the rest, and then the second value may be the surname.
+function Compat.FullName(guid, name, extra)
+	if name:find(" ", 1, true) then
+		return name
+	end
+	local unit = UnitTokenFromGUID(guid)
+	if not isSecret(unit) and unit and Compat.UnitGUID(unit) == guid then
+		local full = Compat.UnitName(unit)
+		if full and full:find(" ", 1, true) and Compat.Key(full:match("^%S+")) == Compat.Key(name) then
+			return full
+		end
+	end
+	return extra and extra ~= "" and name .. " " .. extra or name
+end
+
 -- Name and look of the player behind a GUID, or nil when the game hides or does
 -- not know them. It never tells the guild, and the level only sometimes.
 function Compat.GuidPlayer(guid)
@@ -137,9 +153,7 @@ function Compat.GuidPlayer(guid)
 	if isSecret(classFile) or isSecret(raceFile) or isSecret(sex) or isSecret(name) or isSecret(extra) or name == nil or name == "" then
 		return nil
 	end
-	if extra and extra ~= "" and not name:find(" ", 1, true) then
-		name = name .. " " .. extra
-	end
+	name = Compat.FullName(guid, name, extra)
 	if isSecret(level) or type(level) ~= "number" or level < 0 then
 		level = 0
 	end

@@ -305,11 +305,11 @@ do
 	eq(places(), before)
 	press(hunter, "Claim the hunt")
 	world:advance(2)
-	assert(detail(hunter).problem:GetText():find("two hours", 1, true))
+	assert(detail(hunter).problem:GetText():find("yours for 2 h", 1, true))
 	hunter.fire("PARTY_KILL", hunter.guid, TGUID)
 	world:advance(2)
 	eq(hunter.ns.Ledger:View(bounty).state, "killed")
-	assert(not detail(hunter).problem:GetText():find("two hours", 1, true), "a stale answer")
+	assert(not detail(hunter).problem:GetText():find("yours for 2 h", 1, true), "a stale answer")
 	hunter.check()
 end
 

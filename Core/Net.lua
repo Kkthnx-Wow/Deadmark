@@ -8,6 +8,14 @@
 local _, ns = ...
 local Codec, Ledger, Compat, Bus = ns.Codec, ns.Ledger, ns.Compat, ns.Bus
 
+local GetTime, GetChannelName = GetTime, GetChannelName
+local IsInGuild, IsInGroup, IsInRaid = IsInGuild, IsInGroup, IsInRaid
+local C_ChatInfo, LE_PARTY_CATEGORY_HOME = C_ChatInfo, LE_PARTY_CATEGORY_HOME
+local ERR_CHAT_PLAYER_NOT_FOUND_S, ChatFrameUtil = ERR_CHAT_PLAYER_NOT_FOUND_S, ChatFrameUtil
+local _G = _G
+local ipairs, pairs, next, type, tonumber, wipe = ipairs, pairs, next, type, tonumber, wipe
+local math, table, math_min, math_max = math, table, math.min, math.max
+
 local Net = {}
 ns.Net = Net
 
@@ -19,13 +27,15 @@ local AGAIN = { 30, 180 }
 local ORDER = { C = 1, P = 2, L = 3, K = 4, W = 5, S = 6, R = 7, D = 8 }
 
 Net.bridges = {} -- saved: people reached outside our channel, name = last heard
-Net.stats = { sent = 0, received = 0, refused = 0 }
+Net.stats = { attempts = 0, sent = 0, throttled = 0, failed = 0, locked = 0, received = 0, refused = 0 }
 
 local heard = {} -- name = { at, tokens, last, and what within() counts }
 local whispered = {} -- name = when we last whispered, to hide the game's error
+local gone = {} -- name = when the game said they are offline; they can be back without a word
 local asked, answered, relays = {}, {}, {}
 local relayed = {} -- record = when we last passed it on
 local ONLINE = 900 -- heard from in the last quarter of an hour
+local TRANSFER_PAUSE = 180 -- between two greetings because of a new layer
 local questions, tries, triesCount = {}, {}, 0
 local onChannel = {}
 
@@ -61,13 +71,36 @@ local function send(message, route, target)
 			return nil
 		end
 	elseif route == "WHISPER" then
+		if Ledger.ignored[Compat.Key(target)] then
+			return nil
+		end
+		-- Before the game answers: its line about somebody offline comes for a refused one too.
 		whispered[Compat.Key(target)] = GetTime()
 	end
-	Net.stats.sent = Net.stats.sent + 1
-	return C_ChatInfo.SendAddonMessage(PREFIX, message, route, target)
+	local stats = Net.stats
+	stats.attempts = stats.attempts + 1
+	local result = C_ChatInfo.SendAddonMessage(PREFIX, message, route, target)
+	if result == 0 then
+		stats.sent = stats.sent + 1
+	elseif result == 3 or result == 8 then
+		stats.throttled = stats.throttled + 1
+	elseif result == ns.Wire.LOCKED then
+		stats.locked = stats.locked + 1
+	else
+		stats.failed = stats.failed + 1
+		stats.lastError = result
+		if route == "WHISPER" and result == 12 then
+			gone[Compat.Key(target)] = GetTime()
+		end
+	end
+	return result
 end
 
 local wire = ns.Wire.New(send)
+
+function Net:QueueStats()
+	return wire.size, wire.dropped, GetChannelName(CHANNEL) or 0
+end
 
 local function everywhere(priority, message, key, except)
 	for _, route in ipairs({ "CHANNEL", "GUILD", "GROUP" }) do
@@ -96,7 +129,10 @@ local function feed()
 			waiting[#waiting + 1] = key
 		elseif online and (debt.records[1] or debt.lists[1]) then
 			local job = table.remove(debt.records, 1) or table.remove(debt.lists, 1)
-			job()
+			local resume = job()
+			if resume then
+				table.insert(debt.records, 1, resume)
+			end
 			owedTo[#owedTo + 1] = key
 		else
 			owed[key] = nil
@@ -134,7 +170,7 @@ end
 
 function onlineSince(name, seconds)
 	local peer = heard[Compat.Key(name)]
-	return peer ~= nil and GetTime() - peer.at < seconds
+	return peer ~= nil and not gone[Compat.Key(name)] and GetTime() - peer.at < seconds
 end
 
 local function revKey(rec)
@@ -144,6 +180,28 @@ end
 local function packRecord(op, rec, hop)
 	local message = VERSION .. op .. ";" .. hop .. ";" .. Codec.Encode(rec)
 	return #message <= 255 and message or nil
+end
+
+-- Keep one way back to a participant after the group breaks up. Only a
+-- previous conversation outside our channel qualifies for the longer window.
+local CONTACT_AGE = 86400
+local function contact(view, rec)
+	if rec.t == "S" or rec.t == "R" or rec.t == "D" then
+		return rec.about
+	elseif rec.t == "C" then
+		return view.claim and view.claim.author
+	elseif not view.hearsay and (rec.t == "K" or rec.t == "L" or rec.t == "P") then
+		return view.poster
+	end
+end
+
+local function canRetry(name)
+	if not name or Ledger.Same(name, ns.me) then
+		return false
+	end
+	local key, last = Compat.Key(name), Net.bridges[name]
+	return not Ledger.ignored[key] and not onChannel[key] and not gone[key]
+		and (onlineSince(name, ONLINE) or last and Compat.Now() - last < CONTACT_AGE)
 end
 
 -- A record of ours: to everybody near, and straight to those in the contract.
@@ -156,15 +214,22 @@ function Net:Publish(rec)
 	local key = rec.id .. recordKey
 	everywhere(1, message, key)
 	local judged = rec.t == "K" or rec.t == "L" or rec.t == "P" or rec.t == "C" and rec.off == 1
-	for _, wait in ipairs(judged and AGAIN or {}) do
+	local view = Ledger:View(rec.id)
+	local target = contact(view, rec)
+	local retry = canRetry(target)
+	for _, wait in ipairs((judged or retry) and AGAIN or {}) do
 		Bus:After(wait, function()
 			local entry = Ledger.contracts[rec.id]
 			if entry and entry.records[recordKey] == rec then
-				everywhere(2, message, key)
+				if judged then
+					everywhere(2, message, key)
+				end
+				if retry and canRetry(target) and contact(Ledger:View(rec.id), rec) == target then
+					wire:Push(2, message, "WHISPER", target, key)
+				end
 			end
 		end)
 	end
-	local view = Ledger:View(rec.id)
 	local names = {}
 	names[view.poster] = true
 	for _, payer in ipairs(view.payers) do
@@ -184,8 +249,11 @@ function Net:Publish(rec)
 			far = far + 1
 		end
 	end
+	if retry then
+		names[target] = true
+	end
 	for name in pairs(names) do
-		if not Ledger.Same(name, ns.me) and onlineSince(name, ONLINE) then
+		if not Ledger.Same(name, ns.me) and (onlineSince(name, ONLINE) or retry and name == target) then
 			wire:Push(1, message, "WHISPER", name, key)
 		end
 	end
@@ -282,7 +350,7 @@ end
 
 -- The first hello hashes every contract, so that is done before, a few a frame.
 local function warm(ids, from)
-	for i = from, math.min(from + 19, #ids) do
+	for i = from, math_min(from + 19, #ids) do
 		if Ledger.contracts[ids[i]] then
 			Ledger:Hash(ids[i])
 		end
@@ -381,7 +449,7 @@ local function ask(name, id, wait, own)
 			if peer and not within(peer, "asks", ASK_LIMIT) then
 				return
 			end
-			wire:Push(2, VERSION .. "G;" .. table.concat(list, ";", from, math.min(#list, from + ASK_BATCH - 1)) .. (own and ";" .. OWN or ""), "WHISPER", name)
+			wire:Push(2, VERSION .. "G;" .. table.concat(list, ";", from, math_min(#list, from + ASK_BATCH - 1)) .. (own and ";" .. OWN or ""), "WHISPER", name)
 		end
 	end)
 end
@@ -416,7 +484,7 @@ local function pump()
 	for id, wish in pairs(wishes) do
 		if wish.of then
 			local peer, mine = heard[wish.of], hashOf(id)
-			if mine == wish.hash or not peer or now - wish.at > 5 * PATIENCE or now - math.max(wish.at, not mine and peer.gaveAt or 0) > PATIENCE or wish.new and wish.got and now - wish.got > 5 then
+			if mine == wish.hash or not peer or now - wish.at > 5 * PATIENCE or now - math_max(wish.at, not mine and peer.gaveAt or 0) > PATIENCE or wish.new and wish.got and now - wish.got > 5 then
 				wish.of = nil
 			elseif not mine then
 				load[wish.of] = (load[wish.of] or 0) + 1
@@ -493,6 +561,12 @@ local function want(sender, id, hash, own)
 	end
 end
 
+-- Somebody has news of this contract that did not get here yet.
+function Net:IsBehind(id)
+	local wish = wishes[id]
+	return wish ~= nil and (wish.of ~= nil or wish.offers[1] ~= nil) and hashOf(id) ~= wish.hash
+end
+
 -- A bounty somebody linked in chat. Only after a click of the player.
 function Net:Fetch(name, id)
 	ask(name, id, 10)
@@ -513,9 +587,14 @@ local function askLater(rec)
 	doubts[key] = { rec }
 	Bus:After(5 + math.random() * 40, function()
 		list, doubts[key] = doubts[key], nil
+		local chance = 3 / math_max(3, Net:PeerCount())
 		for _, one in ipairs(list) do
 			local entry = Ledger.contracts[one.id]
-			if entry and entry.records[Ledger.RecordKey(one)] == one then
+			local current = entry and entry.records[Ledger.RecordKey(one)]
+			-- A newer relay is a hint; the direct copy stays until the author answers.
+			-- Anybody can make one up, so without a part in the contract only a few ask.
+			local hint = current and current.direct and current.rev < one.rev
+			if current == one or hint and (ns.Contracts:Involved(Ledger:View(one.id)) or math.random() < chance) then
 				ask(one.author, one.id, 600, true)
 			end
 		end
@@ -579,11 +658,14 @@ local function relay(sender, rec, route, hop)
 	end
 	local rest = (relayed[key] or -60) + 60 - GetTime()
 	relays[key] = { rec = rec, hop = hop, routes = { [route] = true } }
-	Bus:After(math.max(0, rest) + 2 + math.random() * 6, function()
+	Bus:After(math_max(0, rest) + 2 + math.random() * 6, function()
 		local item = relays[key]
 		local done = item.routes
 		relays[key], relayed[key] = nil, GetTime()
-		local message = packRecord("R", item.rec, item.hop + 1)
+		local entry = Ledger.contracts[item.rec.id]
+		local current = entry and entry.records[Ledger.RecordKey(item.rec)]
+		-- As it is now: a newer one may have come in an answer meanwhile.
+		local message = current and packRecord("R", current, item.hop + 1)
 		if not message then
 			return
 		end
@@ -670,7 +752,7 @@ local function note(op, sender, route, parts, take)
 	local other = route == "CHANNEL" and "GUILD" or "CHANNEL"
 	local text = VERSION .. op .. ";1;" .. table.concat(parts, ";", 3)
 	Bus:After(2 + math.random() * 6, function()
-		if not known[other] then
+		if notes[key] == known and not known[other] then
 			wire:Push(3, text, other)
 		end
 	end)
@@ -721,7 +803,7 @@ function handlers.H(sender, route, parts)
 			peers = peers + 1
 		end
 	end
-	if route ~= "WHISPER" and math.random() > 3 / math.max(3, peers) then
+	if route ~= "WHISPER" and math.random() > 3 / math_max(3, peers) then
 		return
 	end
 	-- Only now, because it goes through the whole board.
@@ -850,17 +932,30 @@ local function serve(sender, id, own, has)
 		end
 		return Ledger.RecordKey(a) < Ledger.RecordKey(b)
 	end)
-	for _, rec in ipairs(list) do
-		if not within(heard[Compat.Key(sender)], "served", SERVE_LIMIT) then
+	-- A quota can end in the middle of a contract. Keep the unsent position
+	-- in the same job. What changed while it waited goes out as it is now.
+	local function deliver(from)
+		if Ledger.contracts[id] ~= entry or not entry then
 			return
 		end
-		local message = packRecord("B", rec, 1)
-		if message then
-			wire:Push(3, message, "WHISPER", sender, revKey(rec))
+		for i = from, #list do
+			local rec = entry.records[Ledger.RecordKey(list[i])]
+			if rec then
+				if #wire.queues[3] >= MAX_WIRE or not within(heard[Compat.Key(sender)], "served", SERVE_LIMIT) then
+					return function()
+						return deliver(i)
+					end
+				end
+				local message = packRecord("B", rec, 1)
+				if message then
+					wire:Push(3, message, "WHISPER", sender, revKey(rec))
+				end
+			end
 		end
+		sendWord(sender, id)
+		serveFaces(sender, list)
 	end
-	sendWord(sender, id)
-	serveFaces(sender, list)
+	return deliver(1)
 end
 
 -- Somebody has all the records and only wants our word on them.
@@ -884,14 +979,14 @@ function handlers.G(sender, route, parts)
 		return -- said to all, it would have everybody send their board
 	end
 	local own, peer = parts[#parts] == OWN, heard[Compat.Key(sender)]
-	for i = 2, math.min(#parts, ASK_BATCH + 1) do
+	for i = 2, math_min(#parts, ASK_BATCH + 1) do
 		local id = parts[i]
 		-- Not from a list of ours: 0.1.4 asks like this about hearsay in our name, and
 		-- somebody can make all of them do it. So there is one limit for everybody.
 		local welcome = own or peer.knowsRest or peer.listed and peer.listed[id] or within(peer, "strange", 3) or within(strangers, "asked", STRANGER_LIMIT)
 		if welcome and Ledger.contracts[id] then
 			owe(sender, "records", function()
-				serve(sender, id, own)
+				return serve(sender, id, own)
 			end, own and id .. OWN or id)
 		end
 	end
@@ -902,14 +997,14 @@ function handlers.D(sender, route, parts)
 	if route ~= "WHISPER" then
 		return
 	end
-	for i = 2, math.min(#parts, 2 * ASK_BATCH), 2 do
+	for i = 2, math_min(#parts, 2 * ASK_BATCH), 2 do
 		local id, has = parts[i], {}
 		for sum in (parts[i + 1] or ""):gmatch("%w%w%w%w") do
 			has[sum] = true
 		end
 		if Ledger.contracts[id] and within(heard[Compat.Key(sender)], "parts", SERVE_LIMIT) then
 			owe(sender, "records", function()
-				serve(sender, id, false, has)
+				return serve(sender, id, false, has)
 			end, id)
 		end
 	end
@@ -917,7 +1012,7 @@ end
 
 -- Lets each player send a burst of 80 messages and then four a second.
 local function mayTalk(peer, now)
-	peer.tokens = math.min(80, peer.tokens + (now - peer.last) * 4)
+	peer.tokens = math_min(80, peer.tokens + (now - peer.last) * 4)
 	peer.last = now
 	if peer.tokens < 1 then
 		return false
@@ -930,10 +1025,17 @@ function Net:OnMessage(prefix, text, route, sender)
 	if Compat.IsSecret(prefix) or prefix ~= PREFIX then
 		return
 	end
-	if Compat.IsSecret(text) or Compat.IsSecret(sender) then
+	if Compat.IsSecret(text) or Compat.IsSecret(sender) or Compat.IsSecret(route) then
+		return
+	end
+	if type(sender) ~= "string" or sender == "" or type(text) ~= "string" or type(route) ~= "string" then
 		return
 	end
 	if Ledger.Same(sender, ns.me) or Ledger.ignored[Compat.Key(sender)] then
+		return
+	end
+	local version, op = text:match("^(%d+)(%u);")
+	if version ~= VERSION or not handlers[op] then
 		return
 	end
 	local now, key = GetTime(), Compat.Key(sender)
@@ -942,7 +1044,7 @@ function Net:OnMessage(prefix, text, route, sender)
 		peer = { tokens = 80, last = now }
 		heard[key] = peer
 	end
-	peer.at = now
+	peer.at, gone[key] = now, nil
 	if not mayTalk(peer, now) then
 		return
 	end
@@ -956,11 +1058,7 @@ function Net:OnMessage(prefix, text, route, sender)
 		self.bridges[sender] = Compat.Now()
 	end
 	self.stats.received = self.stats.received + 1
-	local parts = Codec.Split(text)
-	local version, op = parts[1]:match("^(%d+)(%u)$")
-	if version == VERSION and handlers[op] then
-		handlers[op](sender, route, parts)
-	end
+	handlers[op](sender, route, Codec.Split(text))
 end
 
 function Net:PeerCount()
@@ -975,7 +1073,7 @@ end
 
 local function cleanUp()
 	local now = GetTime()
-	for _, map in ipairs({ asked, answered, whispered, relayed }) do
+	for _, map in ipairs({ asked, answered, whispered, relayed, gone }) do
 		for key, at in pairs(map) do
 			if now - at > 900 then
 				map[key] = nil
@@ -1021,7 +1119,8 @@ local function hideOfflineErrors()
 end
 
 -- Our channel must not take number 1, which belongs to General.
-local function joinChannel()
+local function joinChannel(recovering)
+	joining = true
 	local attempts = 0
 	local function arrived()
 		joining = false
@@ -1037,7 +1136,7 @@ local function joinChannel()
 				end
 			end
 		end
-		if attempts > 3 then
+		if recovering or attempts > 3 then
 			-- The hello at login came too early for the channel.
 			Net:Hello("CHANNEL")
 		end
@@ -1049,7 +1148,7 @@ local function joinChannel()
 			return
 		end
 		if (GetChannelName(1) or 0) > 0 or attempts > 12 then
-			JoinTemporaryChannel(CHANNEL)
+			_G.JoinTemporaryChannel(CHANNEL)
 			Bus:After(3, arrived)
 			return
 		end
@@ -1070,7 +1169,7 @@ function Net:Start()
 		return
 	end
 	started = GetTime()
-	C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+	self.stats.prefix = C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
 	Bus:OnEvent("CHAT_MSG_ADDON", function(...)
 		self:OnMessage(...)
 	end)
@@ -1085,10 +1184,13 @@ function Net:Start()
 	hideOfflineErrors()
 	Bus:OnEvent("CHAT_MSG_SYSTEM", function(text)
 		local key = offlineName(text)
-		local peer = key and whispered[key] and heard[key]
+		if not key or not whispered[key] then
+			return
+		end
 		-- The line comes up to two minutes late; they may be back by now.
-		if peer and GetTime() - peer.at > 100 then
-			peer.at = GetTime() - ONLINE
+		local peer = heard[key]
+		if not peer or GetTime() - peer.at > 100 then
+			gone[key] = GetTime()
 		end
 	end)
 	joinChannel()
@@ -1111,7 +1213,7 @@ function Net:Start()
 		table.sort(names, function(a, b)
 			return self.bridges[a] > self.bridges[b]
 		end)
-		for i = 1, math.min(3, #names) do
+		for i = 1, math_min(3, #names) do
 			self:Hello("WHISPER", names[i])
 		end
 	end)
@@ -1127,12 +1229,39 @@ function Net:Start()
 	Bus:Every(300, function()
 		if again < 3 and (GetChannelName(CHANNEL) or 0) == 0 then
 			again = again + 1
-			joinChannel()
+			joinChannel(true)
 		end
 	end)
 	Bus:Every(4 * 3600, function()
 		wipe(tries)
 		triesCount = 0
+	end)
+	Bus:On("SETTING", function(name)
+		if name == "shareSightings" and not ns.settings:Get(name) then
+			wire:DiscardPrefix(VERSION .. "S;0;")
+			wire:DiscardPrefix(VERSION .. "F;")
+		end
+	end)
+	-- A transfer says nothing about a stable layer number. Relearn reachability.
+	local greeted, greeting = -TRANSFER_PAUSE, false
+	Bus:OnEvent("SHARD_TRANSFER", function()
+		wipe(onChannel)
+		wire:DiscardPrefix(VERSION .. "S;")
+		for key in pairs(notes) do
+			if key:sub(1, 1) == "S" then
+				notes[key] = nil
+			end
+		end
+		if not greeting then
+			greeting = true
+			Bus:After(math_max(0, greeted + TRANSFER_PAUSE - GetTime()) + 3 + math.random() * 3, function()
+				greeted, greeting = GetTime(), false
+				self:Hello("CHANNEL")
+				if IsInGroup(LE_PARTY_CATEGORY_HOME) then
+					self:Hello("GROUP")
+				end
+			end)
+		end
 	end)
 	wasGrouped = IsInGroup(LE_PARTY_CATEGORY_HOME)
 	Bus:OnEvent("GROUP_ROSTER_UPDATE", function()

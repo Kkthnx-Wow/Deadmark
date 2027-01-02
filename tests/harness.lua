@@ -165,6 +165,8 @@ function M.client(world, name, opts)
 		GetRaceInfo = function(id) return RACE[id] and { raceName = RACE[id], clientFileString = RACE[id], raceID = id } end,
 	}
 	G.C_CreatureInfo.GetFactionInfo = function(race) return { groupTag = (race == 2 or race == 5 or race == 6 or race == 8) and "Horde" or "Alliance" } end
+	G.Enum = G.Enum or {}
+	G.Enum.PlayerInteractionType = { MailInfo = 17 }
 	G.C_DeathRecap = { HasRecapEvents = function() return c.recap ~= nil end, GetRecapEvents = function() return c.recap or {} end }
 	G.UnitExists = function(token) return c.units[token] ~= nil end
 	G.GetPlayerInfoByGUID = function(guid)
@@ -227,7 +229,7 @@ function M.client(world, name, opts)
 		G[name] = { SetText = function(_, s) text = s end, GetText = function() return text end, SetCursorPosition = function() end }
 	end
 	G.SendMailFrame = { IsVisible = function() return c.mailOpen end }
-	G.MoneyInputFrame_SetCopper = function(_, copper) c.mailMoney = copper end
+	G.MoneyInputFrame_SetCopper = function(f, copper) c.mailMoney = copper if f then f.amount = copper end end
 	G.SendMailCODButton = { GetChecked = function() return c.cod end }
 	G.GetInboxNumItems = function() return #c.mails, #c.mails end
 	G.GetInboxHeaderInfo = function(i)

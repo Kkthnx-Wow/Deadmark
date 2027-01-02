@@ -40,7 +40,7 @@ A contract's terms cannot change after posting. The reward can only go up. Reput
 - Several players can report the kill until one is paid. The poster picks the hunter by paying. Any payer can doubt a kill; the poster's doubt turns down a kill they have not paid, even a witnessed one, and turning down a second kill of the same hunter turns down the hunter. Reputation shows how often a player did that to witnessed kills.
 - The hunter's word alone closes a contract only after the two days for paying are over.
 - A pledge or bounty taken back after the kill is still owed.
-- A claim lasts two hours and can be renewed for one day at most, then an hour's break. Nobody holds more than three.
+- A claim lasts two hours and can be renewed for one day at most, to the minute, then an hour's break. Nobody holds more than three.
 - A kill against somebody else's claim is on record, but only counts when the poster pays it.
 - A kill has to be reported within ten minutes and has to meet the conditions.
 - What this cannot stop: two players who work together can make up a kill and a witness. That is why the poster decides.
@@ -57,6 +57,7 @@ A contract's terms cannot change after posting. The reward can only go up. Reput
 - What was paid and confirmed stays: the hunter cannot take that kill back, nobody can complain about it, and gold added afterwards is not owed. A part payment closes nothing.
 - A kill sent again with other circumstances counts as a new report. A pledge taken back is only owed again for a kill that was reported in time. When the poster pays for a kill that misses the conditions or the time, the others owe nothing for it.
 - Who pays hears of a kill however late it arrives. For everybody else it has to arrive within a week.
+- News that only somebody else passed on makes us ask its author. Anybody can make such news up, so without a part in the contract about three players ask, not all.
 - Known limits, because there is no server to ask: many forged records in one player's name make everybody ask that player, who answers only with what they really wrote (players on 0.1.4 still ask for, and send, whole contracts); a board that first hears of a closed deal can show gold added afterwards as unpaid; made-up hearsay can hide the true contract from a newcomer until its author is online; an author who sends two different first texts leaves two boards apart; three players can fill the list of lost records; somebody can cancel in the half minute before a kill is known, and only a witnessed kill then counts against them.
 - Boards that heard the same records at other times can judge them otherwise. The word of whoever decides it, or pays for it, settles that: the poster's on the order of the kills, and whether a claim stands in the way of one; the hunter's on whether they knew a pledge before their kill. "Did not know it" is final. A board that heard the kill in time does not believe that a claim it heard of later stands in the way. A late kill still undoes no cancel and makes nobody late, whatever the poster says.
 - What can still differ for good: whether a claim stands in the way of a kill, when one board missed the claim and heard the kill in time; and a cancel or a pledge taken back whose message got lost just before a kill. A pledger can also make their debt smaller on the board of a hunter who logged in less than 45 seconds before the kill: an honest message that comes late looks the same.
@@ -100,6 +101,7 @@ A face is class, race, sex, level and guild of a player. It is only shown, and n
 - Marks and pins are our own frames, anchored to nameplates and to the canvas of the world map. A nameplate from another addon is known by its frame in `plate.unitFrame` (oUF, Plater) or `plate.TPFrame` (Threat Plates). The mark stands beside those, measured from the health bar of an oUF plate, because names and auras are stacked above it. The game's own pins are not used, because part of their setup is protected in combat.
 - The right-click menu gets two lines, added to the game's own menu of an enemy player with `Menu.ModifyMenu`. Somebody who already has a bounty from the player only gets the line that shows it.
 - A sighting from somebody else spares ours only when it names the same place, so a false one cannot silence a true one.
+- The game says that the player changes the layer, but not which one it is. Sightings from before are dropped, bounties and claims stay. A sighting from somebody else can be from another layer, and the pin says so.
 
 ## Approaches considered
 
@@ -109,7 +111,7 @@ A face is class, race, sex, level and guild of a player. It is only shown, and n
 
 ## Network
 
-Routes: hidden custom channel, guild, group, whispers. A new record goes out on all of them, and to people in the contract by whisper. Clients pass on what is new to them, at most three hops, after a random wait, and not if they already heard it again. At login a short digest goes out; whoever differs trades only the missing contracts. Kills, claims, pledges and cancels are judged by when they arrive, so their author sends them again after half a minute and after three.
+Routes: hidden custom channel, guild, group, whispers. A new record goes out on all of them, and to people in the contract by whisper. Clients pass on what is new to them, at most three hops, after a random wait, and not if they already heard it again. At login a short digest goes out; whoever differs trades only the missing contracts. Kills, claims, pledges and cancels are judged by when they arrive, so their author sends them again after half a minute and after three. The one person a record is for hears it again after 30 and 180 seconds if they are outside the channel and were heard from in the last day, until the game says they are offline.
 
 A word (op `T`) is no record: it is sent when it changes, with a contract somebody asks for, and to who asks only for the word (op `W`). Older versions ignore both.
 

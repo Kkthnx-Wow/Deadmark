@@ -10,7 +10,7 @@ local Detail = {}
 UI.Detail = Detail
 
 local PAD, WIDE, PHOTO = UI.PAD, UI.WIDE, 80
-local MAX_ROWS, MAX_BUTTONS, MAX_PAYERS, STEPS = 16, 7, 4, 4
+local MAX_ROWS, MAX_BUTTONS, MAX_PAYERS, STEPS = 24, 7, 4, 4
 local sheet, tall
 
 local TONE = { good = UI.MOSS, bad = UI.BLOOD, none = UI.INK }
@@ -256,7 +256,8 @@ local function contractFacts(view)
 		end
 		local seen = ns.Sightings:Of(view.target)
 		if seen then
-			add(L["Last seen"], ("%s, %s"):format(UI.Place(seen.map, seen.x, seen.y) or L["unknown place"], UI.Ago(seen.at)), "bad")
+			local source = seen.by == ns.me and L["Seen by you"] or seen.relayed and L["Seen, passed on by others"] or L["Seen by others"]
+			add(source, ("%s, %s"):format(UI.Place(seen.map, seen.x, seen.y) or L["unknown place"], UI.Ago(seen.at)), "bad")
 		end
 	end
 	if view.kill then
@@ -289,6 +290,9 @@ local function contractFacts(view)
 	for i = 1, math.min(#(view.rivals or {}), 2) do
 		local kill = view.rivals[i]
 		add(i == 1 and (view.kill and L["Also reported by"] or L["Reported by"]) or " ", ("%s, %s"):format(kill.rec.author, ns.Proof.GradeText(kill.grade)))
+		local place = UI.Place(kill.rec.map, kill.rec.x, kill.rec.y)
+		add(" ", place and ("%s, %s"):format(UI.Ago(kill.rec.at), place) or UI.Ago(kill.rec.at))
+		add(" ", L["Kill code"] .. " " .. ns.Payment.Code(view, kill))
 	end
 	for i = 1, math.min(#view.disputes, 2) do
 		local rec = view.disputes[i]
@@ -305,6 +309,33 @@ local function contractFacts(view)
 		add(L["Rumour"], L["Somebody says that %s killed the target. Not confirmed."]:format(view.rumour))
 	end
 	return facts
+end
+
+-- What is still to be paid between the player and somebody. Ignoring them takes those
+-- kills off the board, so it has to be said before. nil when there is nothing.
+function UI.DebtsWith(name)
+	local owed, owing = 0, 0
+	for _, view in ipairs(Ledger:Views()) do
+		local role = view.kill and not view.closed and Contracts:Role(view)
+		if role and role.kill == view.kill then
+			-- Without the poster the whole contract goes.
+			for _, payer in ipairs(view.payers) do
+				if not payer.settled and (Ledger.Same(view.poster, name) or Ledger.Same(payer.name, name)) then
+					owed = owed + payer.owes
+				end
+			end
+		elseif role and role.owes and (Ledger.Same(view.hunter, name) or Ledger.Same(view.poster, name)) then
+			owing = owing + role.owes
+		end
+	end
+	local out = ""
+	if owing > 0 then
+		out = out .. "\n\n" .. L["You still owe %s for a kill. Others will see it if you don't pay."]:format(UI.Money(owing))
+	end
+	if owed > 0 then
+		out = out .. "\n\n" .. L["You are still owed %s. Those kills leave your board too."]:format(UI.Money(owed))
+	end
+	return out ~= "" and out or nil
 end
 
 local function confirmReceived(view, payer)
@@ -326,7 +357,7 @@ local function received(view, owner)
 	end
 	local options = {}
 	for i, payer in ipairs(open) do
-		options[i] = { payer, payer.name }
+		options[i] = { payer, ("%s: %s"):format(payer.name, UI.Money(payer.owes)) }
 	end
 	UI.Choose(owner, options, nil, function(payer)
 		confirmReceived(view, payer)
@@ -439,7 +470,9 @@ local function contractActions(view)
 			end
 		elseif not role.payer and not view.claim and not Contracts.IsMe(view.target) then
 			add(L["Claim the hunt"], function()
-				try(L["The hunt is yours for two hours."], Contracts:Claim(id))
+				local ok, why = Contracts:Claim(id)
+				local claim = ok and Ledger:View(id).claim
+				try(claim and L["The hunt is yours for %s."]:format(UI.Duration(claim.ends - Compat.Now())), ok, why)
 			end)
 		end
 		if not role.holdsClaim and not role.killed and not Contracts.IsMe(view.target) then
@@ -450,7 +483,11 @@ local function contractActions(view)
 		end
 		if role.poster then
 			add(L["Cancel bounty"], function()
-				UI.Confirm(L["Cancel the bounty on %s? A kill made before that still has to be paid."]:format(view.target), function()
+				local question = L["Cancel the bounty on %s? A kill made before that still has to be paid."]:format(view.target)
+				if ns.Net:IsBehind(id) then
+					question = question .. "\n\n" .. L["Another player has news about this bounty that you don't have yet. It may be a kill. Wait a minute first."]
+				end
+				UI.Confirm(question, function()
 					try(nil, Contracts:Cancel(id))
 				end)
 			end, true)
@@ -517,6 +554,8 @@ local function contractHint(view)
 		return nil
 	elseif Contracts.IsMe(view.target) then
 		return L["This bounty is on you."]
+	elseif role.poster and view.rivals then
+		return L["%s reported a kill. It only counts if you pay."]:format(view.rivals[1].rec.author)
 	elseif role.payer then
 		return L["Payers cannot hunt their own bounty."]
 	elseif view.claim and not role.holdsClaim then
@@ -704,7 +743,7 @@ function Detail:Refresh()
 		local actions = {}
 		if not Contracts.IsMe(rep.name) then
 			actions[1] = { L["Ignore player"], function()
-				UI.Confirm(L["Ignore %s? Their bounties and reports leave your board and stay away."]:format(rep.name), function()
+				UI.Confirm(L["Ignore %s? Their bounties and reports leave your board and stay away. /deadmark unignore %s brings them back."]:format(rep.name, rep.name) .. (UI.DebtsWith(rep.name) or ""), function()
 					Ledger:SetIgnored(rep.name, true)
 					self:ShowNothing()
 					UI:Refresh()

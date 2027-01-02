@@ -121,6 +121,7 @@ function M.install(c, G)
 		end
 	end
 	function methods:ForEachFrame(fn) for i, row in ipairs(self.drawnRows or {}) do fn(row, self.provider.list[i]) end end
+	function methods:ScrollToBegin() self.scrolledToTop = true end
 	-- The game's own menus crashed the client, so no code may open one.
 	function methods:SetupMenu()
 		error("the game's menus are off limits")
@@ -196,6 +197,8 @@ function M.install(c, G)
 	G.MoneyInputFrame_GetCopper = function(f) return f.amount or 0 end
 	G.MoneyInputFrame_SetCopper = function(f, v) f.amount = v end
 	G.MoneyInputFrame_ResetMoney = function(f) f.amount = 0 end
+	G.MoneyInputFrame_SetPreviousFocus = function(f, box) f.previousFocus = box end
+	G.MoneyInputFrame_SetNextFocus = function(f, box) f.nextFocus = box end
 	G.GetMoneyString = function(v) return math.floor(v / 10000) .. "g" end
 	G.CreateDataProvider = function(list) return { list = list } end
 	local function view()

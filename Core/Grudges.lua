@@ -98,14 +98,19 @@ end
 -- The death recap lists the last hits, the deadly one first. A creature can have
 -- the last word, so the first player in it counts, by hand or by pet.
 local lastRecap -- time of its deadly hit, to know an old recap again
+local function recapTime(hits)
+	local at = hits[1] and hits[1].timestamp
+	return not Compat.IsSecret(at) and at or nil
+end
+
 local function fromRecap()
 	-- A fall leaves no recap; the one of the death before must not count twice.
 	if not C_DeathRecap.HasRecapEvents() then
 		return
 	end
 	local hits = C_DeathRecap.GetRecapEvents() or {}
-	local at = hits[1] and hits[1].timestamp
-	if not Compat.IsSecret(at) and at ~= nil then
+	local at = recapTime(hits)
+	if at ~= nil then
 		if at == lastRecap then
 			return
 		end
@@ -120,7 +125,9 @@ local function fromRecap()
 end
 
 function Grudges:OnDeath(map, x, y)
-	local guid = blow and GetTime() - blow.at < FRESH and blow.guid or fromRecap()
+	-- Read in any case, so that the next death knows this recap as an old one.
+	local recap = fromRecap()
+	local guid = blow and GetTime() - blow.at < FRESH and blow.guid or recap
 	blow = nil
 	local name, look = Compat.GuidPlayer(guid)
 	if not name or not look or not Compat.IsEnemyRace(look.race) then
@@ -134,6 +141,8 @@ function Grudges:OnDeath(map, x, y)
 end
 
 function Grudges:Start()
+	-- What is there at login is from a death we counted before the reload.
+	lastRecap = C_DeathRecap.HasRecapEvents() and recapTime(C_DeathRecap.GetRecapEvents() or {}) or nil
 	Bus:OnEvent("PARTY_KILL", function(attacker, target)
 		if Compat.IsSecret(attacker) or Compat.IsSecret(target) then
 			return
@@ -142,7 +151,7 @@ function Grudges:Start()
 		if target == me then
 			local player = otherBehind(attacker)
 			blow = player and { guid = player, at = GetTime() } or blow
-		elseif attacker ~= nil and (attacker == me or attacker == Compat.UnitGUID("pet")) and next(list) ~= nil and Compat.InOpenWorld() then
+		elseif attacker ~= nil and (attacker == Compat.UnitGUID("pet") or me and Compat.PlayerBehind(attacker) == me) and next(list) ~= nil and Compat.InOpenWorld() then
 			local name = Compat.IsPlayerGUID(target) and Compat.GuidPlayer(target)
 			if name then
 				self:Even(name)

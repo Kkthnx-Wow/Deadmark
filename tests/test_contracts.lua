@@ -36,12 +36,13 @@ foreign.id = L.MakeId(foreign.author, now)
 L:Accept(foreign, true, now)
 eq(C:Claim(foreign.id), true)
 eq(C:AddGold(foreign.id, GOLD), nil, "not while hunting")
-for _ = 1, 24 do w:advance(3600) C:Claim(foreign.id) end
-local since = L:View(foreign.id).claim.since
-w:advance(3600)
+for _ = 1, 23 do w:advance(3600) eq(C:Claim(foreign.id), true) end
+eq(L:View(foreign.id).claim.since, now)
+eq(L:View(foreign.id).claim.ends, now + 86400, "the last renewal stops with the day")
+w:advance(3599)
+eq(L:View(foreign.id).state, "claimed")
+w:advance(2)
 eq((C:Claim(foreign.id)), nil, "a day is the end")
-eq(since, now)
-eq(C:Release(foreign.id), true)
 eq(L:View(foreign.id).state, "open")
 
 -- A pledge can be taken back while it is open.

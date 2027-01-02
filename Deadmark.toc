@@ -4,7 +4,7 @@
 ## Author: Josh "Kkthnx" Russell
 ## X-License: All Rights Reserved
 ## X-Curse-Project-ID: 1920626
-## Version: 0.1.5
+## Version: 0.1.6
 ## Category: Kkthnx's AddOns
 ## Category-enUS: Kkthnx's AddOns
 ## IconTexture: Interface\AddOns\Deadmark\Art\Icon

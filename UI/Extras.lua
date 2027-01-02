@@ -6,6 +6,8 @@
 local _, ns = ...
 local L, Ledger, Contracts, Compat, Bus, UI = ns.L, ns.Ledger, ns.Contracts, ns.Compat, ns.Bus, ns.UI
 
+local tostring = tostring
+
 -- Tracker
 
 local MAX_LINES, LINE, HEAD = 5, 38, 28
@@ -69,8 +71,12 @@ end
 -- Own hunts, unpaid kills and debts: the things with a clock on them.
 local function trackerLine(view, now)
 	-- Asked for every contract on each change, so the common answer comes first.
-	if view.closed or view.active and not (view.claim and Contracts.IsMe(view.claim.author)) then
+	local decide = view.active and view.rivals and Contracts.IsMe(view.poster)
+	if view.closed or view.active and not decide and not (view.claim and Contracts.IsMe(view.claim.author)) then
 		return nil
+	end
+	if decide then
+		return 1, L["%s reported a kill"]:format(view.rivals[1].rec.author), UI.EMBER
 	end
 	local role = Contracts:Role(view)
 	if view.active then
@@ -291,7 +297,7 @@ local function buildOptions()
 	end
 	box("mapPins", L["Pins on the world map"], L["Where wanted players were seen in the last quarter of an hour."])
 	box("sound", L["Play sounds"], L["In the window and with alerts."])
-	box("tracker", L["Show the tracker"], L["A small list of your hunts, debts and unpaid kills. It hides when there is nothing in it."])
+	box("tracker", L["Show the tracker"], L["A small list of your hunts, debts, unpaid kills and kills to decide on. It hides when there is nothing in it."])
 	box("tooltip", L["Reward in tooltips"], L["Shows the reward when you point at a wanted player."])
 	box("minimap", L["Minimap button"], L["Opens the board."])
 	Settings.RegisterAddOnCategory(category)
@@ -346,8 +352,17 @@ function commands.ignore(rest)
 		say(L["Enter the full name of a player."])
 		return
 	end
-	Ledger:SetIgnored(name, true)
-	say(L["%s is ignored. /deadmark unignore %s brings them back."]:format(name, name))
+	local function ignore()
+		Ledger:SetIgnored(name, true)
+		say(L["%s is ignored. /deadmark unignore %s brings them back."]:format(name, name))
+	end
+	-- Typed on purpose, so it only asks when gold is at stake.
+	local debts = UI.DebtsWith(name)
+	if debts then
+		UI.Confirm(L["Ignore %s?"]:format(name) .. debts, ignore)
+	else
+		ignore()
+	end
 end
 
 function commands.unignore(rest)
@@ -362,7 +377,26 @@ end
 
 function commands.status()
 	local stats = ns.Net.stats
-	say(L["%s, %d players heard lately, %d messages sent, %d received, %d refused."]:format(ns.version, ns.Net:PeerCount(), stats.sent, stats.received, stats.refused))
+	local size, drops, channel = ns.Net:QueueStats()
+	local out = {
+		channel > 0 and L["%s, on channel %d, %d players heard lately."]:format(ns.version, channel, ns.Net:PeerCount())
+			or L["%s, not on our channel, %d players heard lately."]:format(ns.version, ns.Net:PeerCount()),
+		L["Sent %d of %d, waiting %d, failed %d. Received %d, refused %d."]:format(stats.sent, stats.attempts, size, stats.failed, stats.received, stats.refused),
+	}
+	-- The rest only when something is wrong.
+	local function trouble(text, value)
+		if value and value ~= 0 then
+			out[#out + 1] = text:format(tostring(value))
+		end
+	end
+	trouble(L["Slowed down by the game: %s."], stats.throttled)
+	trouble(L["Held back by the game: %s."], stats.locked)
+	trouble(L["Dropped: %s."], drops)
+	trouble(L["Last error: %s."], stats.lastError)
+	if stats.prefix ~= 1 then
+		trouble(L["The game refused our messages: %s."], stats.prefix)
+	end
+	say(table.concat(out, " "))
 end
 
 function commands.help()

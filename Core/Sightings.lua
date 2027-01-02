@@ -6,12 +6,15 @@
 local _, ns = ...
 local Codec, Ledger, Compat, Bus = ns.Codec, ns.Ledger, ns.Compat, ns.Bus
 
+local next, math_abs, math_min = next, math.abs, math.min
+local math_random, math_floor, table_concat = math.random, math.floor, table.concat
+
 local Sightings = {}
 ns.Sightings = Sightings
 
 local LIFETIME, PAUSE, MAX_WAIT = 900, 60, 3
 local NEAR = 0.05 -- of the map's width
-local seen, looked = {}, {}
+local seen, looked, transferredAt = {}, {}, nil
 local told = {} -- what others said last, name = { map, x, y, at }
 
 function Sightings:Of(name)
@@ -21,13 +24,16 @@ function Sightings:Of(name)
 	end
 end
 
-local function store(name, map, x, y, at, by)
+local function store(name, map, x, y, at, by, relayed)
 	local key = Compat.Key(name)
 	local old = seen[key]
-	if old and (old.at >= at or old.by == ns.me and by ~= ns.me and at - old.at < PAUSE) then
+	-- A server timestamp represents a whole second. Our own sighting
+	-- wins ties, then a report from the observer, then a relay.
+	local better = old and (by == ns.me and old.by ~= ns.me or old.relayed and not relayed)
+	if old and (old.at > at or old.at == at and not better or old.by == ns.me and by ~= ns.me and at - old.at < PAUSE) then
 		return false -- our own eyes count for a while
 	end
-	seen[key] = { name = name, map = map, x = x, y = y, at = at, by = by }
+	seen[key] = { name = name, map = map, x = x, y = y, at = at, by = by, relayed = relayed }
 	Bus:Emit("SIGHTING", name, seen[key], old)
 	Bus:EmitSoon("SEEN_CHANGED")
 	return true
@@ -37,7 +43,7 @@ end
 -- being sent.
 local function saidBesideUs(key, map, x, y)
 	local t = told[key]
-	return t ~= nil and Compat.Now() - t.at < PAUSE and t.map == map and math.abs(t.x - x) < NEAR and math.abs(t.y - y) < NEAR
+	return t ~= nil and Compat.Now() - t.at < PAUSE and t.map == map and math_abs(t.x - x) < NEAR and math_abs(t.y - y) < NEAR
 end
 
 function Sightings:Look(unit)
@@ -61,10 +67,14 @@ function Sightings:Look(unit)
 	store(name, map, x, y, now, ns.me)
 	-- In a fight many see the same player at once. Each waits a random moment,
 	-- and the first keeps the others quiet.
-	Bus:After(math.random() * MAX_WAIT, function()
+	local sightings = seen
+	Bus:After(math_random() * MAX_WAIT, function()
+		if sightings ~= seen or not Ledger:BountiesOn(name) then
+			return
+		end
 		if ns.settings:Get("shareSightings") and not saidBesideUs(key, map, x, y) then
-			ns.Net:SendSighting(table.concat({
-				Codec.Escape(name), Codec.ToBase36(map), Codec.ToBase36(math.floor(x * 1000 + 0.5)), Codec.ToBase36(math.floor(y * 1000 + 0.5)), Codec.ToBase36(now),
+			ns.Net:SendSighting(table_concat({
+				Codec.Escape(name), Codec.ToBase36(map), Codec.ToBase36(math_floor(x * 1000 + 0.5)), Codec.ToBase36(math_floor(y * 1000 + 0.5)), Codec.ToBase36(now),
 			}, ";"))
 		end
 	end)
@@ -81,14 +91,19 @@ function Sightings:Receive(sender, parts)
 		return false
 	end
 	local now = Compat.Now()
-	if at > now + 60 or at < now - LIFETIME or not Ledger:BountiesOn(name) then
+	if at > now + 60 or at <= now - LIFETIME or transferredAt and at <= transferredAt or not Ledger:BountiesOn(name) then
 		return false
 	end
-	told[Compat.Key(name)] = { map = map, x = x / 1000, y = y / 1000, at = math.min(at, now) }
-	return store(name, map, x / 1000, y / 1000, math.min(at, now), sender)
+	told[Compat.Key(name)] = { map = map, x = x / 1000, y = y / 1000, at = math_min(at, now) }
+	return store(name, map, x / 1000, y / 1000, math_min(at, now), sender, parts[2] ~= "0")
 end
 
 function Sightings:Start()
+	Bus:OnEvent("SHARD_TRANSFER", function()
+		-- Discard old map observations and their cooldowns, never the board.
+		seen, looked, told, transferredAt = {}, {}, {}, Compat.Now()
+		Bus:EmitSoon("SEEN_CHANGED")
+	end)
 	local function watch(event, unit)
 		Bus:OnEvent(event, function(token)
 			self:Look(unit or token)

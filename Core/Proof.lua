@@ -6,6 +6,10 @@
 local _, ns = ...
 local L, Ledger, Contracts, Compat, Bus = ns.L, ns.Ledger, ns.Contracts, ns.Compat, ns.Bus
 
+local GetPlayerInfoByGUID, IsInGroup = GetPlayerInfoByGUID, IsInGroup
+local ipairs, pairs, unpack = ipairs, pairs, unpack
+local math_abs, math_random = math.abs, math.random
+
 local Proof = {}
 ns.Proof = Proof
 
@@ -17,7 +21,7 @@ local function nameOf(guid)
 	if Compat.IsSecret(name) or Compat.IsSecret(extra) or name == nil or name == "" then
 		return nil
 	end
-	return name, extra
+	return Compat.FullName(guid, name, extra)
 end
 
 local function flags()
@@ -53,15 +57,31 @@ local function testify(rec)
 		return
 	end
 	local death = deaths[rec.id]
-	if not death or math.abs(death.at - rec.at) > WINDOW then
+	if not death or math_abs(death.at - rec.at) > WINDOW then
 		return
 	end
-	-- First names only, because the game may give the killer without a surname.
-	if death.killer and not Ledger.Same(death.killer:match("^%S+"), rec.author:match("^%S+")) then
-		return
-	end
-	local how = death.killer and 2 or 1
-	Bus:After(1 + math.random() * 4, function()
+	Bus:After(1 + math_random() * 4, function()
+		-- PARTY_KILL and UNIT_DIED can arrive in either order. Read the
+		-- best evidence now and never downgrade a witness to an onlooker.
+		if deaths[rec.id] ~= death then
+			return
+		end
+		local killer, how = death.killer, 1
+		if killer then
+			if Contracts.IsHalf(killer) or not killer:find(" ", 1, true) and rec.author:find(" ", 1, true) then
+				if not Ledger.Same(killer, rec.author:match("^%S+")) then
+					return
+				end
+			elseif Ledger.Same(killer, rec.author) then
+				how = 2
+			else
+				return
+			end
+		end
+		local prior = Ledger:Own("W", rec.id, rec.author)
+		if prior and prior.at == rec.at and prior.how >= how then
+			return
+		end
 		local now = Ledger:View(rec.id)
 		for _, kill in ipairs(now and now.kills or {}) do
 			if Ledger.Same(kill.rec.author, rec.author) and kill.rec.at == rec.at and kill.witnesses + kill.onlookers < 6 then
@@ -75,7 +95,9 @@ local function remember(ids, killer)
 	for _, id in ipairs({ unpack(ids) }) do
 		local death = deaths[id]
 		if death and Compat.Now() - death.at < WINDOW then
-			death.killer = death.killer or killer
+			if not death.killer or killer and Contracts.IsHalf(death.killer) and not Contracts.IsHalf(killer) then
+				death.killer = killer
+			end
 		else
 			death = { at = Compat.Now(), killer = killer }
 			deaths[id] = death
@@ -93,20 +115,23 @@ local function wantedBy(guid)
 	if not Compat.IsPlayerGUID(guid) then
 		return nil
 	end
-	local name, extra = nameOf(guid)
-	local names = { name }
-	if name and extra and extra ~= "" then
-		-- Documented as the realm, but Forever may put the surname there.
-		names[2] = name .. " " .. extra
+	local name = nameOf(guid)
+	-- A first name matches no bounty, but the mark of the GUID on it still can.
+	if name and not Contracts.IsHalf(name) then
+		return Ledger:HuntsOn(name)
 	end
-	local ids
-	for _, one in ipairs(names) do
-		ids = ids or Ledger:HuntsOn(one)
+	local ids = Ledger:HuntsOn(nil, guid)
+	if not ids or not name then
+		return ids
 	end
-	if not ids and not name then
-		ids = Ledger:HuntsOn(nil, guid)
+	-- The poster wrote that mark, so what we know of the name has to fit.
+	local fitting = {}
+	for _, id in ipairs(ids) do
+		if Ledger.Same(Ledger:View(id).target:match("^%S+"), name) then
+			fitting[#fitting + 1] = id
+		end
 	end
-	return ids
+	return fitting[1] and fitting or nil
 end
 
 function Proof:OnKill(attacker, target)
@@ -114,10 +139,12 @@ function Proof:OnKill(attacker, target)
 	if not ids or Compat.IsSecret(attacker) or attacker == nil then
 		return
 	end
-	if attacker == Compat.UnitGUID("player") or attacker == Compat.UnitGUID("pet") then
+	-- By hand, by pet, or by a totem or another helper still on screen.
+	local player = Compat.PlayerBehind(attacker)
+	if attacker == Compat.UnitGUID("pet") or player and player == Compat.UnitGUID("player") then
 		submit(ids)
 	else
-		remember(ids, Compat.IsPlayerGUID(attacker) and (nameOf(attacker)) or nil)
+		remember(ids, player and nameOf(player) or nil)
 	end
 end
 

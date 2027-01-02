@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.1.6
+
+This version fixes kills and payments that didn't reach the other player, and hunters with the same first name.
+
+### Hunting
+
+- If you claim a bounty in a group and split up, your kill still reaches the poster. Before, one lost message could leave them on "Claimed".
+- A witness goes by the full name. Before, a witness of Hunt Red's kill could vouch for Hunt Blue.
+- Kills by your totems and other helpers count while they're still on screen.
+- A claim ends after exactly one day of renewing. Before, the last renewal could run two hours longer.
+
+### Paying and getting paid
+
+- After you close the mailbox, gold from somewhere else isn't taken for the payment in a letter.
+- "Fill in mail" from an older kill no longer marks a new kill by the same hunter as paid. You get a warning.
+- A trade goes to a bounty you still owe, not to one the hunter already confirmed.
+- When both sides put gold into a trade, or two payers share a first name, Deadmark asks you.
+- A letter that comes back doesn't undo a payment by trade, or one for a later kill.
+
+### Sightings
+
+- Pins and alerts from other players say that the target may be on another layer. Pins also say who saw them or passed it on.
+- When you change the layer, old sightings are cleared. Your bounties and claims stay.
+- Turning off "Share sightings" also stops what was still waiting to be sent.
+
+### The window
+
+- The bounty form keeps your gold, note and ticks while you look at another bounty, unless you target another enemy meanwhile. Tab moves between its boxes.
+- The form says when you already have a bounty on that player, or promise more gold than you carry.
+- What waits for you is at the top of your list: kills to decide on, then gold you owe, then gold you're owed.
+- When somebody reports a kill on your bounty, the tracker shows it.
+- A kill somebody else reported shows its place, time and kill code.
+- Cancelling a bounty warns you when another player has news about it that you don't have yet.
+- Ignoring a player tells you first if there is gold to be paid between you.
+- A click on a list no longer gets lost when the list updates.
+- Names typed in small letters get their capitals.
+
+### Boards
+
+- New players get the last records of a large board. Before, a few could be missing.
+- After the hidden channel was lost and joined again, your board says hello, so you catch up sooner.
+- `/deadmark status` says what is wrong when messages don't get out.
+- Deaths are no longer counted twice on the Grudges page after a fall or a reload.
+
 ## 0.1.5
 
 Please update if you use 0.1.1 to 0.1.4. In those versions the Grudges and History pages stop with a Lua error as soon as they have an entry.

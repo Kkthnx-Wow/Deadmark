@@ -150,7 +150,14 @@ local pins = {}
 local function pinTip(pin)
 	local view, seen = Ledger:View(pin.id), ns.Sightings:Of(pin.name)
 	if view and seen then
-		UI.Tip(pin, pin.name, ("%s\n%s\n%s"):format(UI.Look(ns.Faces:Show(pin.name)), L["Wanted: %s"]:format(UI.Money(pin.total)), L["Seen %s by %s"]:format(UI.Ago(seen.at), seen.by)))
+		local source
+		if seen.by == ns.me then
+			source = L["You saw this player %s."]:format(UI.Ago(seen.at))
+		else
+			local label = seen.relayed and L["Passed on by %s"] or L["Seen by %s"]
+			source = ("%s · %s\n%s"):format(label:format(seen.by), UI.Ago(seen.at), L["They may be on another layer."])
+		end
+		UI.Tip(pin, pin.name, ("%s\n%s\n%s"):format(UI.Look(ns.Faces:Show(pin.name)), L["Wanted: %s"]:format(UI.Money(pin.total)), source))
 	end
 end
 

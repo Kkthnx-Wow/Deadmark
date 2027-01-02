@@ -17,8 +17,38 @@ local function scrollBox(body, view)
 	return box
 end
 
-local function fill(box, list)
-	box:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
+-- A new provider makes the game take every row down and put it up again, and a click
+-- or a tooltip in that moment is lost. So the same rows in the same order are only
+-- drawn anew.
+local function fill(box, list, draw)
+	local old = box.rows
+	local same = old ~= nil and #old == #list
+	for i = 1, same and #list or 0 do
+		same = same and old[i].id == list[i].id and old[i].player == list[i].player and old[i].grudge == list[i].grudge
+	end
+	if not same then
+		box.rows = list
+		box:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
+		return
+	end
+	for i, data in ipairs(list) do
+		-- The frames hold on to the tables they were made with.
+		if old[i] ~= data then
+			wipe(old[i])
+			for field, value in pairs(data) do
+				old[i][field] = value
+			end
+		end
+	end
+	box:ForEachFrame(draw)
+end
+
+-- Another order or search: the best match is at the top, so that is where to look.
+local function fromTop(page)
+	UI:Refresh()
+	if page.box then
+		page.box:ScrollToBegin()
+	end
 end
 
 -- Posters
@@ -236,8 +266,11 @@ local function searchBox(page, bar, width)
 	search:SetSize(width, UI.ROW)
 	search:SetMaxLetters(60)
 	search:HookScript("OnTextChanged", function(box)
-		page.search = Compat.Key(strtrim(box:GetText()))
-		UI:Refresh()
+		local search = Compat.Key(strtrim(box:GetText()))
+		if search ~= page.search then
+			page.search = search
+			fromTop(page)
+		end
 	end)
 	return search
 end
@@ -254,14 +287,14 @@ function Board:Build(body, bar)
 		return self.sort
 	end, function(value)
 		self.sort = value
-		UI:Refresh()
+		fromTop(self)
 	end)
 	self.sorter:SetPoint("LEFT", search, "RIGHT", 8, 0)
 	self.classes = UI.Chooser(bar, 112, classes, function()
 		return self.class
 	end, function(value)
 		self.class = value
-		UI:Refresh()
+		fromTop(self)
 	end)
 	self.classes:SetPoint("LEFT", self.sorter, "RIGHT", 8, 0)
 end
@@ -286,7 +319,7 @@ function Board:Refresh()
 	if self.search == "" and self.class == 0 and open > 0 then
 		rows[#rows + 1] = {}
 	end
-	fill(self.box, rows)
+	fill(self.box, rows, drawPoster)
 	if open == 0 then
 		return L["Nobody is wanted right now. Post the first bounty. After a login it can take a minute until those of other players arrive."]
 	elseif #list == 0 then
@@ -382,7 +415,7 @@ local function buildTools(page, bar)
 			return page.sort
 		end, function(value)
 			page.sort = value
-			UI:Refresh()
+			fromTop(page)
 		end)
 		page.sorter:SetPoint("LEFT", search, "RIGHT", 8, 0)
 	end
@@ -395,7 +428,7 @@ local function sift(page, rows)
 	end
 	local out = {}
 	for _, row in ipairs(rows) do
-		if Compat.Key(row.name .. " " .. row.info):find(page.search, 1, true) then
+		if Compat.Key(row.find or row.name):find(page.search, 1, true) then
 			out[#out + 1] = row
 		end
 	end
@@ -405,7 +438,7 @@ end
 -- Fills a page and says why it is empty, if it is.
 local function show(page, rows, empty)
 	local left, match = sift(page, rows)
-	fill(page.box, left)
+	fill(page.box, left, drawRow)
 	page.count = #left
 	if not match then
 		return L["Nothing matches. Try another name."], true
@@ -431,6 +464,8 @@ local function roleText(view)
 		return L["You hunt, %s pays"]:format(view.poster)
 	elseif role.kill then
 		return (role.kill.rejected and L["%s turned your kill down"] or L["You killed, %s decides"]):format(view.poster)
+	elseif role.poster and view.active and view.rivals then
+		return L["Your bounty, %s reported a kill"]:format(view.rivals[1].rec.author)
 	elseif role.poster then
 		return view.hunter and L["Your bounty, killed by %s"]:format(view.hunter) or L["Your bounty"]
 	elseif role.payer then
@@ -444,6 +479,19 @@ local function endOf(view)
 	return view.kill and view.kill.rec.at or view.state == "expired" and view.contract.expires or view.contract.ts
 end
 
+-- A kill to decide on, gold to pay, gold to get, a hunt, the rest.
+local function urgency(view)
+	local role = Contracts:Role(view)
+	if role.poster and view.active and view.rivals then
+		return 1
+	elseif view.kill and role.owes then
+		return 2
+	elseif view.kill and role.kill == view.kill and view.paid < view.total then
+		return 3
+	end
+	return role.holdsClaim and 4 or 5
+end
+
 local function contractRows(keep, sort, dated)
 	local list, rows = {}, {}
 	for _, view in ipairs(Ledger:Views()) do
@@ -452,13 +500,34 @@ local function contractRows(keep, sort, dated)
 		end
 	end
 	sortViews(list, sort or "new")
+	if dated and sort == "new" then
+		table.sort(list, function(a, b)
+			local x, y = endOf(a), endOf(b)
+			if x ~= y then
+				return x > y
+			end
+			return a.id < b.id
+		end)
+	elseif not dated then
+		-- What waits for the player comes first.
+		local rank, place = {}, {}
+		for i, view in ipairs(list) do
+			rank[view], place[view] = urgency(view), i
+		end
+		table.sort(list, function(a, b)
+			if rank[a] ~= rank[b] then
+				return rank[a] < rank[b]
+			end
+			return place[a] < place[b]
+		end)
+	end
 	for i, view in ipairs(list) do
 		local state, tone = UI.State(view)
 		local owes = Contracts:Role(view).owes
 		if view.kill and not view.closed and owes then
 			state, tone = L["You owe %s"]:format(UI.Money(owes)), "bad"
 		end
-		rows[i] = { id = view.id, name = view.target, right = UI.Money(view.total), info = roleText(view), small = dated and ("%s, %s"):format(state, UI.Ago(endOf(view))) or state, tone = tone }
+		rows[i] = { id = view.id, name = view.target, find = table.concat({ view.target, view.poster, view.hunter or "" }, ";"), right = UI.Money(view.total), info = roleText(view), small = dated and ("%s, %s"):format(state, UI.Ago(endOf(view))) or state, tone = tone }
 	end
 	return rows
 end
@@ -487,9 +556,10 @@ function Grudge:Refresh()
 	for i, grudge in ipairs(ns.Grudges:All()) do
 		local ids = Ledger:BountiesOn(grudge.name)
 		local face = Faces:Show(grudge.name)
+		local info = ("%s, %s"):format(UI.Look(face), Compat.MapName(grudge.map) or L["unknown place"])
 		rows[i] = {
-			grudge = grudge.name, name = grudge.name, face = face, right = L["Killed you: %d"]:format(grudge.times),
-			info = ("%s, %s"):format(UI.Look(face), Compat.MapName(grudge.map) or L["unknown place"]),
+			grudge = grudge.name, name = grudge.name, find = grudge.name .. ";" .. info, face = face, right = L["Killed you: %d"]:format(grudge.times),
+			info = info,
 			small = grudge.evened and L["You killed them: %d"]:format(grudge.evened) or ids and L["Wanted"] or UI.Ago(grudge.at),
 			tone = grudge.evened and grudge.evened >= grudge.times and "good" or ids and "bad" or "none",
 		}

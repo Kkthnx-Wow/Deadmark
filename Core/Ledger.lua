@@ -391,6 +391,12 @@ local function heldSince(old, since)
 	return since
 end
 
+-- When the day that somebody may hold this contract is over.
+function Ledger:DayEnds(id, name, since)
+	local entry = self.contracts[id]
+	return heldSince(entry and entry.records["L;" .. Compat.Key(name)], since) + Ledger.MAX_CLAIM
+end
+
 -- May this player hold the contract at this time? Nobody hunts more than a few
 -- at once, or keeps one longer than a day by claiming it again and again.
 -- at: the date on the claim. now: when it got here, which nobody can choose.

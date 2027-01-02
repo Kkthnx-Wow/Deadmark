@@ -6,6 +6,10 @@
 -- for each prefix and gives back one a second.
 local _, ns = ...
 
+local C_Timer, GetTime, geterrorhandler = C_Timer, GetTime, geterrorhandler
+local assert, ipairs, pcall, setmetatable = assert, ipairs, pcall, setmetatable
+local math_min, table_remove = math.min, table.remove
+
 local Wire = {}
 Wire.__index = Wire
 ns.Wire = Wire
@@ -19,7 +23,7 @@ Wire.LOCKED, Wire.WAIT = LOCKED, 8
 -- send(message, route, target) returns the game's result code, or nil when the
 -- route is gone.
 function Wire.New(send)
-	return setmetatable({ send = send, queues = { {}, {}, {} }, waiting = {}, held = {}, tokens = BURST, last = GetTime(), size = 0 }, Wire)
+	return setmetatable({ send = send, queues = { {}, {}, {} }, waiting = {}, held = {}, tokens = BURST, last = GetTime(), size = 0, dropped = 0 }, Wire)
 end
 
 -- key: a newer message with the same key and route replaces one still waiting.
@@ -29,13 +33,26 @@ function Wire:Push(priority, message, route, target, key)
 	local old = slot and self.waiting[slot]
 	if old then
 		old.message = message
+		if priority < old.priority then
+			local previous = self.queues[old.priority]
+			for i, queued in ipairs(previous) do
+				if queued == old then
+					table_remove(previous, i)
+					break
+				end
+			end
+			local queue = self.queues[priority]
+			old.priority = priority
+			queue[#queue + 1] = old
+		end
 		return
 	end
 	if self.size >= MAX_QUEUE then
+		self.dropped = self.dropped + 1
 		-- What matters less makes room, the newest first.
 		local dropped
 		for i = 3, priority + 1, -1 do
-			dropped = dropped or table.remove(self.queues[i])
+			dropped = dropped or table_remove(self.queues[i])
 		end
 		if not dropped then
 			return
@@ -45,7 +62,7 @@ function Wire:Push(priority, message, route, target, key)
 		end
 		self.size = self.size - 1
 	end
-	local item = { message = message, route = route, target = target, slot = slot }
+	local item = { message = message, route = route, target = target, slot = slot, priority = priority }
 	local queue = self.queues[priority]
 	queue[#queue + 1] = item
 	if slot then
@@ -53,6 +70,22 @@ function Wire:Push(priority, message, route, target, key)
 	end
 	self.size = self.size + 1
 	self:Wake(0)
+end
+
+-- Takes back what still waits, like sightings from the layer we just left.
+function Wire:DiscardPrefix(prefix)
+	for _, queue in ipairs(self.queues) do
+		for i = #queue, 1, -1 do
+			local item = queue[i]
+			if item.message:sub(1, #prefix) == prefix then
+				if item.slot then
+					self.waiting[item.slot] = nil
+				end
+				table_remove(queue, i)
+				self.size = self.size - 1
+			end
+		end
+	end
 end
 
 function Wire:Wake(delay)
@@ -79,7 +112,7 @@ end
 
 function Wire:Drain()
 	local now = GetTime()
-	self.tokens = math.min(BURST, self.tokens + (now - self.last) / REFILL)
+	self.tokens = math_min(BURST, self.tokens + (now - self.last) / REFILL)
 	self.last = now
 	while self.tokens >= 1 do
 		local queue, at = self:Next(now)
@@ -90,6 +123,7 @@ function Wire:Drain()
 		local ok, result = pcall(self.send, item.message, item.route, item.target)
 		if not ok then
 			-- Dropped, or it would hold up everything behind it.
+			self.dropped = self.dropped + 1
 			geterrorhandler()(result)
 			result = nil
 		end
@@ -99,7 +133,7 @@ function Wire:Drain()
 		elseif result == LOCKED then
 			return self:Wake(10)
 		else
-			table.remove(queue, at)
+			table_remove(queue, at)
 			if item.slot then
 				self.waiting[item.slot] = nil
 			end

@@ -6,6 +6,9 @@
 local _, ns = ...
 local L, Ledger, Compat, Codec = ns.L, ns.Ledger, ns.Compat, ns.Codec
 
+local ipairs, pairs, strtrim = ipairs, pairs, strtrim
+local math_max, math_min, table_sort = math.max, math.min, table.sort
+
 local Contracts = {}
 ns.Contracts = Contracts
 
@@ -76,9 +79,22 @@ function Contracts.IsHalf(name)
 	return ns.me:find(" ", 1, true) ~= nil and not name:find(" ", 1, true)
 end
 
+-- Our open bounty on this player, if there is one.
+function Contracts:OwnBountyOn(target)
+	for _, id in ipairs(Ledger:BountiesOn(target) or {}) do
+		local view = Ledger:View(id)
+		if view and view.active and isMe(view.poster) then
+			return view
+		end
+	end
+end
+
 function Contracts:Post(target, copper, hours, cond, note, ghash)
 	local now = Compat.Now()
 	target = Compat.TypedName(target or "")
+	-- Spelled as the game does, once we met them.
+	local face = ns.Faces:Find(target)
+	target = face and face.name or target
 	if #target < 2 or #target > 60 or target:find("[%c|;%%]") or Contracts.IsHalf(target) then
 		return nil, L["Enter the full name of a player."]
 	end
@@ -91,10 +107,8 @@ function Contracts:Post(target, copper, hours, cond, note, ghash)
 	if copper > Ledger.MAX_REWARD then
 		return nil, tooMuch()
 	end
-	for _, view in ipairs(Ledger:Views(now)) do
-		if view.active and isMe(view.poster) and Ledger.Same(view.target, target) then
-			return nil, L["You already have a bounty on this player. Add gold to that one."]
-		end
+	if self:OwnBountyOn(target) then
+		return nil, L["You already have a bounty on this player. Add gold to that one."]
 	end
 	if not Ledger:ClearRoom(ns.me, now) then
 		return nil, L["You can have %d open bounties at once."]:format(Ledger.MAX_ACTIVE)
@@ -111,10 +125,13 @@ function Contracts:Post(target, copper, hours, cond, note, ghash)
 		note = cut(note, Ledger.NOTE_BYTES),
 	}
 	local id = Ledger.MakeId(ns.me, now)
+	if Ledger:Contract(id) then
+		return nil, L["You just posted a bounty. Wait a second and try again."]
+	end
 	-- Everything has to fit into one message; the note gives way.
 	local size = #Codec.Encode({ t = "C", id = id, author = ns.me, rev = 9999, ts = now, created = now, target = target, reward = Ledger.MAX_REWARD, expires = now, cond = cond, off = 0, ghash = fields.ghash, note = fields.note })
 	if size > MAX_RECORD then
-		fields.note = cut(fields.note, math.max(0, #fields.note - (size - MAX_RECORD)))
+		fields.note = cut(fields.note, math_max(0, #fields.note - (size - MAX_RECORD)))
 	end
 	local ok, why = done(Ledger:Write("C", id, fields, now))
 	return ok, why, id
@@ -189,6 +206,10 @@ function Contracts:Unpledge(id)
 	return done(Ledger:Write("P", id, { amount = role.payer.owes, off = 1 }, now))
 end
 
+local function heldADay()
+	return L["You have held this claim for a day. Wait an hour, so that others get a chance."]
+end
+
 function Contracts:Claim(id)
 	local now = Compat.Now()
 	local view = Ledger:View(id, now)
@@ -208,9 +229,14 @@ function Contracts:Claim(id)
 	local since = role.holdsClaim and view.claim.since or now
 	local may, why = Ledger:MayHold(id, ns.me, now, since, now)
 	if not may then
-		return nil, why == "many" and L["You can hunt %d bounties at once. Give one up first."]:format(Ledger.MAX_HUNTS) or L["You have held this claim for a day. Wait an hour, so that others get a chance."]
+		return nil, why == "many" and L["You can hunt %d bounties at once. Give one up first."]:format(Ledger.MAX_HUNTS) or heldADay()
 	end
-	return done(Ledger:Write("L", id, { since = since, ends = now + Ledger.CLAIM_TIME, off = 0 }, now))
+	-- The last renewal stops with the day.
+	local ends = math_min(now + Ledger.CLAIM_TIME, Ledger:DayEnds(id, ns.me, since))
+	if ends <= now then
+		return nil, heldADay()
+	end
+	return done(Ledger:Write("L", id, { since = since, ends = ends, off = 0 }, now))
 end
 
 function Contracts:Release(id)
@@ -361,11 +387,16 @@ function Contracts:Debts(toMe, partner)
 		elseif not toMe and #view.kills > 0 and view.state ~= "cancelled" then
 			local kill = self:PayableTo(view, partner)
 			if kill then
-				add(view, kill, self:Role(view).payer)
+				-- Manual confirmation remains available for a receipt-only
+				-- payment. A new trade must go to an outstanding debt.
+				local payer = self:Role(view).payer
+				if not payer.settled then
+					add(view, kill, payer)
+				end
 			end
 		end
 	end
-	table.sort(out, function(a, b)
+	table_sort(out, function(a, b)
 		if a.at ~= b.at then
 			return a.at < b.at
 		end
@@ -380,7 +411,7 @@ function Contracts:MarkReturned(id, hunter)
 	local entry = Ledger.contracts[id]
 	for _, rec in pairs(entry and entry.records or {}) do
 		local first = rec.about and rec.about:match("^%S+")
-		if rec.t == "S" and isMe(rec.author) and (Ledger.Same(rec.about, hunter) or Ledger.Same(first, hunter)) then
+		if rec.t == "S" and rec.via ~= "t" and isMe(rec.author) and (Ledger.Same(rec.about, hunter) or Ledger.Same(first, hunter)) then
 			rec.returned = true
 			Ledger:Touch(id)
 			return true

@@ -132,6 +132,9 @@ local own = {
 	youPaid = function(view)
 		return L["Payment recorded"], L["%s was paid for %s."]:format(view.hunter, view.target)
 	end,
+	checkSent = function(view, hunter)
+		return L["Check your payment"], L["The code in your mail is not for %s's kill of %s. Ask the hunter before you pay again."]:format(hunter, view.target)
+	end,
 	otherKill = function(_, sender)
 		return L["Check this payment"], L["The mail from %s names another kill. If it is right, press \"I was paid\"."]:format(sender)
 	end,
@@ -249,6 +252,9 @@ end)
 
 -- Seen with our own eyes: a wanted player is close by.
 local shownNear = {} -- name = when
+Bus:OnEvent("SHARD_TRANSFER", function()
+	shownNear = {}
+end)
 local function near(name)
 	local key, now = Compat.Key(name), GetTime()
 	if not ns.settings:Get("nearby") or shownNear[key] and now - shownNear[key] < 300 then
@@ -290,7 +296,7 @@ Bus:On("SIGHTING", function(name, seen, old)
 	for _, id in ipairs(Ledger:BountiesOn(name) or {}) do
 		local view = Ledger:View(id)
 		if Contracts:Role(view).holdsClaim then
-			toast(L["Target seen"], ("%s: %s"):format(name, UI.Place(seen.map, seen.x, seen.y) or L["unknown place"]), id, SOUNDKIT.MAP_PING)
+			toast(L["Target seen"], L["%s: %s. They may be on another layer."]:format(name, UI.Place(seen.map, seen.x, seen.y) or L["unknown place"]), id, SOUNDKIT.MAP_PING)
 			return
 		end
 	end
